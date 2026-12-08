@@ -9,90 +9,151 @@ import {
 } from 'react-icons/md';
 import Sidebar from '../components/Sidebar';
 import TopBar from '../components/TopBar';
+import { useStudents } from '../context/studentContext';
+import { useTeachers } from '../context/teacherContext';
+import { useCourses } from '../context/courseContext';
+import { useAttendance } from '../context/attendanceContext';
 
-const STAT_CARDS = [
-  {
-    label: 'Total Students',
-    value: '1,250',
-    icon: MdOutlineSchool,
-    footerPrefix: '+12%',
-    footerText: 'from last month',
-  },
-  {
-    label: 'Total Teachers',
-    value: '48',
-    icon: MdOutlinePerson,
-    footerText: 'Active teaching staff',
-  },
-  {
-    label: 'Total Courses',
-    value: '24',
-    icon: MdOutlineMenuBook,
-    footerText: 'Available courses',
-  },
-  {
-    label: "Today's Attendance",
-    value: '92%',
-    icon: MdOutlineEventAvailable,
-    footerText: 'Attendance overview',
-  },
+const MONTH_LABELS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 
-const RECENT_STUDENTS = [
-  {
-    initials: 'AM',
-    name: 'Aarav Mehta',
-    id: 'LRN-2026-0412',
-    course: 'Computer Science',
-    date: 'Jun 14, 2026',
-    status: 'Active',
-    avatarStyle: 'bg-dark-navy text-on-dark-navy',
-  },
-  {
-    initials: 'CL',
-    name: 'Clara Lindqvist',
-    id: 'LRN-2026-0411',
-    course: 'Data Analytics',
-    date: 'Jun 12, 2026',
-    status: 'Active',
-    avatarStyle: 'bg-surface-muted text-on-surface border border-border',
-  },
-  {
-    initials: 'MO',
-    name: 'Marcus Okafor',
-    id: 'LRN-2026-0409',
-    course: 'Business Administration',
-    date: 'Jun 10, 2026',
-    status: 'Pending',
-    avatarStyle: 'bg-muted-gold text-on-muted-gold',
-  },
-  {
-    initials: 'SR',
-    name: 'Sofia Reyes',
-    id: 'LRN-2026-0405',
-    course: 'Applied Mathematics',
-    date: 'Jun 08, 2026',
-    status: 'Active',
-    avatarStyle: 'bg-dark-navy text-on-dark-navy',
-  },
-  {
-    initials: 'DK',
-    name: 'Daniel Kim',
-    id: 'LRN-2026-0402',
-    course: 'Mechanical Engineering',
-    date: 'Jun 05, 2026',
-    status: 'Active',
-    avatarStyle: 'bg-surface-muted text-on-surface border border-border',
-  },
-];
+const DONUT_CIRCUMFERENCE = 2 * Math.PI * 54; // ≈ 339.29
+
+function getLocalTodayISO() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getStudentDateMs(student) {
+  if (student.enrollmentDate) {
+    const ms = new Date(`${student.enrollmentDate}T00:00:00`).getTime();
+    if (!Number.isNaN(ms)) return ms;
+  }
+  if (student.date) {
+    const ms = new Date(student.date).getTime();
+    if (!Number.isNaN(ms)) return ms;
+  }
+  return 0;
+}
 
 /**
  * AdminDashboard Page
- * Converted from the Google Stitch Admin Dashboard design into React JSX + Tailwind CSS.
+ * Dynamically derives statistics, enrollment trends, attendance breakdown,
+ * and recent students from Student, Teacher, Course, and Attendance Contexts.
  */
 function AdminDashboard() {
-  // Controls mobile/tablet slide-over sidebar visibility
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const { students } = useStudents();
+  const { teachers } = useTeachers();
+  const { courses } = useCourses();
+  const { attendanceRecords } = useAttendance();
+
+  // 1. Dynamic Statistics Cards
+  const activeStudentsCount = students.filter((s) => s.status === 'Active').length;
+  const activeTeachersCount = teachers.filter((t) => t.status === 'Active').length;
+  const activeCoursesCount = courses.filter((c) => c.status === 'Active').length;
+
+  const todayISO = getLocalTodayISO();
+  const todayRecords = attendanceRecords.filter((r) => r.date === todayISO);
+  const todayPresentCount = todayRecords.filter((r) => r.status === 'Present').length;
+  const todayAttendancePct =
+    todayRecords.length > 0
+      ? Math.round((todayPresentCount / todayRecords.length) * 100)
+      : 0;
+
+  const statCards = [
+    {
+      label: 'Total Students',
+      value: students.length.toLocaleString('en-US'),
+      icon: MdOutlineSchool,
+      footerPrefix: String(activeStudentsCount),
+      footerText: 'active students',
+    },
+    {
+      label: 'Total Teachers',
+      value: teachers.length.toLocaleString('en-US'),
+      icon: MdOutlinePerson,
+      footerPrefix: String(activeTeachersCount),
+      footerText: 'active teaching staff',
+    },
+    {
+      label: 'Total Courses',
+      value: courses.length.toLocaleString('en-US'),
+      icon: MdOutlineMenuBook,
+      footerPrefix: String(activeCoursesCount),
+      footerText: 'available active courses',
+    },
+    {
+      label: "Today's Attendance",
+      value: `${todayAttendancePct}%`,
+      icon: MdOutlineEventAvailable,
+      footerText:
+        todayRecords.length > 0
+          ? `${todayPresentCount} of ${todayRecords.length} marked today`
+          : 'No attendance marked today',
+    },
+  ];
+
+  // 2. Dynamic Monthly Student Enrollment Chart (Jan–Dec)
+  const monthlyCounts = Array(12).fill(0);
+  for (const student of students) {
+    const ms = getStudentDateMs(student);
+    if (ms > 0) {
+      const monthIndex = new Date(ms).getMonth();
+      monthlyCounts[monthIndex] += 1;
+    }
+  }
+
+  const maxMonthlyCount = Math.max(...monthlyCounts, 0);
+  const yAxisMax = Math.max(4, Math.ceil(maxMonthlyCount / 4) * 4);
+  const yStep = yAxisMax / 4;
+  const chartHeight = 150; // y=24 to y=174
+  const baselineY = 174;
+
+  // 3. Dynamic Attendance Overview Donut Chart (across all recorded attendance)
+  const totalAttendance = attendanceRecords.length;
+  const presentTotal = attendanceRecords.filter((r) => r.status === 'Present').length;
+  const lateTotal = attendanceRecords.filter((r) => r.status === 'Late').length;
+  const absentTotal = attendanceRecords.filter((r) => r.status === 'Absent').length;
+
+  const presentPct =
+    totalAttendance > 0 ? Math.round((presentTotal / totalAttendance) * 100) : 0;
+  const latePct =
+    totalAttendance > 0 ? Math.round((lateTotal / totalAttendance) * 100) : 0;
+  const absentPct =
+    totalAttendance > 0 ? Math.max(0, 100 - presentPct - latePct) : 0;
+
+  const presentArc =
+    totalAttendance > 0 ? (presentTotal / totalAttendance) * DONUT_CIRCUMFERENCE : 0;
+  const lateArc =
+    totalAttendance > 0 ? (lateTotal / totalAttendance) * DONUT_CIRCUMFERENCE : 0;
+  const absentArc =
+    totalAttendance > 0 ? (absentTotal / totalAttendance) * DONUT_CIRCUMFERENCE : 0;
+
+  // 4. Latest 5 Students sorted by enrollment date (newest first)
+  const recentStudents = [...students]
+    .sort((a, b) => {
+      const diff = getStudentDateMs(b) - getStudentDateMs(a);
+      if (diff !== 0) return diff;
+      return b.id.localeCompare(a.id);
+    })
+    .slice(0, 5);
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-off-white text-on-off-white">
@@ -117,7 +178,7 @@ function AdminDashboard() {
             aria-label="Key institutional metrics"
             className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-lg"
           >
-            {STAT_CARDS.map((card) => {
+            {statCards.map((card) => {
               const Icon = card.icon;
               return (
                 <article
@@ -166,11 +227,11 @@ function AdminDashboard() {
                     Student Enrollment
                   </h2>
                   <p className="font-body text-body-sm text-text-secondary">
-                    Monthly new admissions (January – June)
+                    Monthly student registrations (January – December)
                   </p>
                 </div>
                 <span className="font-label text-label-sm text-on-surface bg-off-white border border-border px-2.5 py-1 rounded">
-                  2026 Academic Term
+                  {students.length} Total Enrolled
                 </span>
               </header>
 
@@ -179,135 +240,87 @@ function AdminDashboard() {
                   viewBox="0 0 560 220"
                   className="w-full h-auto"
                   role="img"
-                  aria-label="Monthly student enrollment bar chart from January to June"
+                  aria-label="Monthly student enrollment bar chart from January to December"
                 >
-                  {/* Horizontal Grid Lines & Y-Axis Labels */}
-                  <line x1="48" y1="24" x2="540" y2="24" stroke="#E0E2E8" strokeWidth="1" />
-                  <text
-                    x="38"
-                    y="28"
-                    textAnchor="end"
-                    fill="#5B5F63"
-                    fontFamily="Poppins, sans-serif"
-                    fontSize="11"
-                  >
-                    300
-                  </text>
+                  {/* Horizontal Grid Lines & Dynamic Y-Axis Labels */}
+                  {[4, 3, 2, 1, 0].map((step) => {
+                    const y = baselineY - (step / 4) * chartHeight;
+                    const labelValue = Math.round(step * yStep);
+                    return (
+                      <g key={step}>
+                        <line
+                          x1="44"
+                          y1={y}
+                          x2="544"
+                          y2={y}
+                          stroke={step === 0 ? '#C4C7CC' : '#E0E2E8'}
+                          strokeWidth="1"
+                        />
+                        <text
+                          x="36"
+                          y={y + 4}
+                          textAnchor="end"
+                          fill="#5B5F63"
+                          fontFamily="Poppins, sans-serif"
+                          fontSize="11"
+                        >
+                          {labelValue}
+                        </text>
+                      </g>
+                    );
+                  })}
 
-                  <line x1="48" y1="74" x2="540" y2="74" stroke="#E0E2E8" strokeWidth="1" />
-                  <text
-                    x="38"
-                    y="78"
-                    textAnchor="end"
-                    fill="#5B5F63"
-                    fontFamily="Poppins, sans-serif"
-                    fontSize="11"
-                  >
-                    200
-                  </text>
+                  {/* Monthly Bars */}
+                  {MONTH_LABELS.map((month, index) => {
+                    const count = monthlyCounts[index];
+                    const barHeight =
+                      yAxisMax > 0 ? (count / yAxisMax) * chartHeight : 0;
+                    const barY = baselineY - barHeight;
+                    const slotX = 48 + index * 41;
+                    const barX = slotX + 8;
+                    const isPeak = maxMonthlyCount > 0 && count === maxMonthlyCount;
 
-                  <line x1="48" y1="124" x2="540" y2="124" stroke="#E0E2E8" strokeWidth="1" />
-                  <text
-                    x="38"
-                    y="128"
-                    textAnchor="end"
-                    fill="#5B5F63"
-                    fontFamily="Poppins, sans-serif"
-                    fontSize="11"
-                  >
-                    100
-                  </text>
-
-                  <line x1="48" y1="174" x2="540" y2="174" stroke="#C4C7CC" strokeWidth="1" />
-                  <text
-                    x="38"
-                    y="178"
-                    textAnchor="end"
-                    fill="#5B5F63"
-                    fontFamily="Poppins, sans-serif"
-                    fontSize="11"
-                  >
-                    0
-                  </text>
-
-                  {/* January: 165 */}
-                  <rect x="74" y="91.5" width="42" height="82.5" rx="6" fill="#10202d" />
-                  <text
-                    x="95"
-                    y="198"
-                    textAnchor="middle"
-                    fill="#5B5F63"
-                    fontFamily="Poppins, sans-serif"
-                    fontSize="11"
-                  >
-                    January
-                  </text>
-
-                  {/* February: 190 */}
-                  <rect x="154" y="79" width="42" height="95" rx="6" fill="#10202d" />
-                  <text
-                    x="175"
-                    y="198"
-                    textAnchor="middle"
-                    fill="#5B5F63"
-                    fontFamily="Poppins, sans-serif"
-                    fontSize="11"
-                  >
-                    February
-                  </text>
-
-                  {/* March: 180 */}
-                  <rect x="234" y="84" width="42" height="90" rx="6" fill="#10202d" />
-                  <text
-                    x="255"
-                    y="198"
-                    textAnchor="middle"
-                    fill="#5B5F63"
-                    fontFamily="Poppins, sans-serif"
-                    fontSize="11"
-                  >
-                    March
-                  </text>
-
-                  {/* April: 225 */}
-                  <rect x="314" y="61.5" width="42" height="112.5" rx="6" fill="#10202d" />
-                  <text
-                    x="335"
-                    y="198"
-                    textAnchor="middle"
-                    fill="#5B5F63"
-                    fontFamily="Poppins, sans-serif"
-                    fontSize="11"
-                  >
-                    April
-                  </text>
-
-                  {/* May: 245 */}
-                  <rect x="394" y="51.5" width="42" height="122.5" rx="6" fill="#10202d" />
-                  <text
-                    x="415"
-                    y="198"
-                    textAnchor="middle"
-                    fill="#5B5F63"
-                    fontFamily="Poppins, sans-serif"
-                    fontSize="11"
-                  >
-                    May
-                  </text>
-
-                  {/* June (Peak / Current): 280 */}
-                  <rect x="474" y="34" width="42" height="140" rx="6" fill="#c7a667" />
-                  <text
-                    x="495"
-                    y="198"
-                    textAnchor="middle"
-                    fill="#10202d"
-                    fontFamily="Poppins, sans-serif"
-                    fontSize="11"
-                    fontWeight="600"
-                  >
-                    June
-                  </text>
+                    return (
+                      <g key={month}>
+                        {count > 0 && (
+                          <>
+                            <rect
+                              x={barX}
+                              y={barY}
+                              width="24"
+                              height={barHeight}
+                              rx="4"
+                              fill={isPeak ? '#c7a667' : '#10202d'}
+                            >
+                              <title>{`${month}: ${count} student${count === 1 ? '' : 's'}`}</title>
+                            </rect>
+                            <text
+                              x={barX + 12}
+                              y={barY - 5}
+                              textAnchor="middle"
+                              fill="#10202d"
+                              fontFamily="Poppins, sans-serif"
+                              fontSize="10"
+                              fontWeight="600"
+                            >
+                              {count}
+                            </text>
+                          </>
+                        )}
+                        <text
+                          x={barX + 12}
+                          y="196"
+                          textAnchor="middle"
+                          fill={isPeak ? '#10202d' : '#5B5F63'}
+                          fontFamily="Poppins, sans-serif"
+                          fontSize="10.5"
+                          fontWeight={isPeak ? '600' : '400'}
+                        >
+                          {month}
+                        </text>
+                      </g>
+                    );
+                  })}
                 </svg>
               </div>
             </article>
@@ -319,57 +332,58 @@ function AdminDashboard() {
                   Attendance Overview
                 </h2>
                 <p className="font-body text-body-sm text-text-secondary">
-                  Daily campus attendance breakdown
+                  Recorded attendance breakdown ({totalAttendance} records)
                 </p>
               </header>
 
               <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center justify-center gap-gutter-xl my-auto">
-                {/* Simple SVG Donut Chart (Circumference = 2 * pi * 54 ≈ 339.29) */}
+                {/* Simple SVG Donut Chart */}
                 <div className="relative w-40 h-40 flex items-center justify-center shrink-0">
                   <svg
                     viewBox="0 0 140 140"
                     className="w-40 h-40 -rotate-90"
                     role="img"
-                    aria-label="Attendance donut chart: 92% Present, 5% Late, 3% Absent"
+                    aria-label={`Attendance donut chart: ${presentPct}% Present, ${latePct}% Late, ${absentPct}% Absent`}
                   >
                     <circle cx="70" cy="70" r="54" fill="none" stroke="#EEF1F6" strokeWidth="16" />
-                    {/* Present: 92% -> 312.15 */}
-                    <circle
-                      cx="70"
-                      cy="70"
-                      r="54"
-                      fill="none"
-                      stroke="#10202d"
-                      strokeWidth="16"
-                      strokeDasharray="312.15 339.29"
-                      strokeDashoffset="0"
-                    />
-                    {/* Late: 5% -> 16.96 */}
-                    <circle
-                      cx="70"
-                      cy="70"
-                      r="54"
-                      fill="none"
-                      stroke="#c7a667"
-                      strokeWidth="16"
-                      strokeDasharray="16.96 339.29"
-                      strokeDashoffset="-312.15"
-                    />
-                    {/* Absent: 3% -> 10.18 */}
-                    <circle
-                      cx="70"
-                      cy="70"
-                      r="54"
-                      fill="none"
-                      stroke="#C4C7CC"
-                      strokeWidth="16"
-                      strokeDasharray="10.18 339.29"
-                      strokeDashoffset="-329.11"
-                    />
+                    {totalAttendance > 0 && (
+                      <>
+                        <circle
+                          cx="70"
+                          cy="70"
+                          r="54"
+                          fill="none"
+                          stroke="#10202d"
+                          strokeWidth="16"
+                          strokeDasharray={`${presentArc} ${DONUT_CIRCUMFERENCE}`}
+                          strokeDashoffset="0"
+                        />
+                        <circle
+                          cx="70"
+                          cy="70"
+                          r="54"
+                          fill="none"
+                          stroke="#c7a667"
+                          strokeWidth="16"
+                          strokeDasharray={`${lateArc} ${DONUT_CIRCUMFERENCE}`}
+                          strokeDashoffset={-presentArc}
+                        />
+                        <circle
+                          cx="70"
+                          cy="70"
+                          r="54"
+                          fill="none"
+                          stroke="#C4C7CC"
+                          strokeWidth="16"
+                          strokeDasharray={`${absentArc} ${DONUT_CIRCUMFERENCE}`}
+                          strokeDashoffset={-(presentArc + lateArc)}
+                        />
+                      </>
+                    )}
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                     <span className="font-headline text-headline-md text-on-surface tabular-nums">
-                      92%
+                      {presentPct}%
                     </span>
                     <span className="font-label text-label-sm text-text-secondary">
                       Present
@@ -382,28 +396,34 @@ function AdminDashboard() {
                   <li className="flex items-center justify-between gap-gutter-md">
                     <div className="flex items-center gap-gutter-sm">
                       <span className="w-3 h-3 rounded-sm bg-dark-navy shrink-0" aria-hidden="true" />
-                      <span className="font-body text-body-sm text-on-surface">Present</span>
+                      <span className="font-body text-body-sm text-on-surface">
+                        Present ({presentTotal})
+                      </span>
                     </div>
                     <span className="font-label text-label-md text-on-surface tabular-nums">
-                      92%
+                      {presentPct}%
                     </span>
                   </li>
                   <li className="flex items-center justify-between gap-gutter-md">
                     <div className="flex items-center gap-gutter-sm">
                       <span className="w-3 h-3 rounded-sm bg-muted-gold shrink-0" aria-hidden="true" />
-                      <span className="font-body text-body-sm text-on-surface">Late</span>
+                      <span className="font-body text-body-sm text-on-surface">
+                        Late ({lateTotal})
+                      </span>
                     </div>
                     <span className="font-label text-label-md text-on-surface tabular-nums">
-                      5%
+                      {latePct}%
                     </span>
                   </li>
                   <li className="flex items-center justify-between gap-gutter-md">
                     <div className="flex items-center gap-gutter-sm">
                       <span className="w-3 h-3 rounded-sm bg-border-strong shrink-0" aria-hidden="true" />
-                      <span className="font-body text-body-sm text-on-surface">Absent</span>
+                      <span className="font-body text-body-sm text-on-surface">
+                        Absent ({absentTotal})
+                      </span>
                     </div>
                     <span className="font-label text-label-md text-on-surface tabular-nums">
-                      3%
+                      {absentPct}%
                     </span>
                   </li>
                 </ul>
@@ -448,46 +468,56 @@ function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {RECENT_STUDENTS.map((student) => (
-                    <tr
-                      key={student.id}
-                      className="hover:bg-off-white/60 transition-colors duration-state-change ease-state-change"
-                    >
-                      <td className="px-gutter-lg py-3.5">
-                        <div className="flex items-center gap-gutter-sm">
-                          <span
-                            className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm shrink-0 ${student.avatarStyle}`}
-                            aria-hidden="true"
-                          >
-                            {student.initials}
-                          </span>
-                          <span className="font-label text-label-md text-on-surface">
-                            {student.name}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-gutter-lg py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
-                        {student.id}
-                      </td>
-                      <td className="px-gutter-lg py-3.5 font-body text-body-sm text-on-surface">
-                        {student.course}
-                      </td>
-                      <td className="px-gutter-lg py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
-                        {student.date}
-                      </td>
-                      <td className="px-gutter-lg py-3.5">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${
-                            student.status === 'Pending'
-                              ? 'bg-off-white border border-muted-gold text-on-surface'
-                              : 'bg-surface-muted text-on-surface'
-                          }`}
-                        >
-                          {student.status}
-                        </span>
+                  {recentStudents.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-gutter-lg py-8 text-center">
+                        <p className="font-body text-body-sm text-text-secondary">
+                          No student records available yet.
+                        </p>
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    recentStudents.map((student) => (
+                      <tr
+                        key={student.id}
+                        className="hover:bg-off-white/60 transition-colors duration-state-change ease-state-change"
+                      >
+                        <td className="px-gutter-lg py-3.5">
+                          <div className="flex items-center gap-gutter-sm">
+                            <span
+                              className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm shrink-0 ${student.avatarStyle}`}
+                              aria-hidden="true"
+                            >
+                              {student.initials}
+                            </span>
+                            <span className="font-label text-label-md text-on-surface">
+                              {student.name}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-gutter-lg py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
+                          {student.id}
+                        </td>
+                        <td className="px-gutter-lg py-3.5 font-body text-body-sm text-on-surface">
+                          {student.course}
+                        </td>
+                        <td className="px-gutter-lg py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
+                          {student.date}
+                        </td>
+                        <td className="px-gutter-lg py-3.5">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${
+                              student.status === 'Active'
+                                ? 'bg-success-surface text-on-success-surface'
+                                : 'bg-surface-muted text-text-secondary'
+                            }`}
+                          >
+                            {student.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

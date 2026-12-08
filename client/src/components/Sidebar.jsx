@@ -16,7 +16,7 @@ const NAV_ITEMS = [
   { label: 'Students', href: '/students', icon: MdOutlineSchool, isRoute: true },
   { label: 'Teachers', href: '/teachers', icon: MdOutlinePerson, isRoute: true },
   { label: 'Courses', href: '/courses', icon: MdOutlineMenuBook, isRoute: true },
-  { label: 'Attendance', href: '#attendance', icon: MdOutlineEventAvailable },
+  { label: 'Attendance', href: '/attendance', icon: MdOutlineEventAvailable, isRoute: true },
 ];
 
 /**

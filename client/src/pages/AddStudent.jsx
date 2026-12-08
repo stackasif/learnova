@@ -1,21 +1,166 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { MdArrowBack, MdCheck } from 'react-icons/md';
 import Sidebar from '../components/Sidebar';
 import TopBar from '../components/TopBar';
+import { useStudents } from '../context/studentContext';
+
+const INITIAL_FORM = {
+  fullName: '',
+  email: '',
+  phone: '',
+  dob: '',
+  gender: '',
+  course: '',
+  enrollmentDate: '',
+  status: 'active',
+};
+
+const COURSE_VALUES = {
+  'Computer Science': 'cs',
+  'Business Administration': 'ba',
+  'Data Analytics': 'da',
+  Mathematics: 'math',
+  'Mechanical Engineering': 'me',
+};
+
+function parseDisplayDateToISO(displayDate) {
+  if (!displayDate) return '';
+  const parsed = new Date(displayDate);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const year = parsed.getFullYear();
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const day = String(parsed.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function mapStudentToForm(student) {
+  if (!student) return INITIAL_FORM;
+  return {
+    fullName: student.name || '',
+    email: student.email || '',
+    phone: student.phone || '',
+    dob: student.dob || '',
+    gender: student.gender || '',
+    course: COURSE_VALUES[student.course] || student.course || '',
+    enrollmentDate: student.enrollmentDate || parseDisplayDateToISO(student.date),
+    status: student.status === 'Inactive' ? 'inactive' : 'active',
+  };
+}
+
+function validateForm(values) {
+  const errors = {};
+
+  if (!values.fullName.trim()) {
+    errors.fullName = 'Full name is required.';
+  }
+
+  if (!values.email.trim()) {
+    errors.email = 'Email address is required.';
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) {
+    errors.email = 'Please enter a valid email address.';
+  }
+
+  const digitsOnly = values.phone.replace(/\D/g, '');
+  if (!values.phone.trim()) {
+    errors.phone = 'Phone number is required.';
+  } else if (
+    !/^[\d\s()+-]+$/.test(values.phone.trim()) ||
+    digitsOnly.length < 7 ||
+    digitsOnly.length > 15
+  ) {
+    errors.phone = 'Please enter a valid phone number.';
+  }
+
+  if (!values.dob) {
+    errors.dob = 'Date of birth is required.';
+  }
+
+  if (!values.gender) {
+    errors.gender = 'Please select a gender.';
+  }
+
+  if (!values.course) {
+    errors.course = 'Please select a course.';
+  }
+
+  if (!values.enrollmentDate) {
+    errors.enrollmentDate = 'Enrollment date is required.';
+  }
+
+  if (!values.status) {
+    errors.status = 'Please select a student status.';
+  }
+
+  return errors;
+}
 
 /**
- * AddStudent Page
- * Converted from the Google Stitch Add New Student design into React JSX + Tailwind CSS.
+ * AddStudent Page (Reused for both Add and Edit Student)
+ * Handles creating or updating a student record with validation,
+ * read-only Student ID, and localStorage persistence via StudentContext.
  */
 function AddStudent() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { students, nextStudentId, addStudent, updateStudent } = useStudents();
 
-  // Form submit handler (UI only for Phase 1; API integration will be added in later phases)
+  const isEditMode = Boolean(id);
+  const existingStudent = isEditMode ? students.find((student) => student.id === id) : null;
+
+  const [formData, setFormData] = useState(() =>
+    isEditMode ? mapStudentToForm(existingStudent) : INITIAL_FORM
+  );
+  const [errors, setErrors] = useState({});
+
+  const handleChange = (event) => {
+    const { name, value } = event.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+
+    if (errors[name]) {
+      setErrors((prev) => {
+        const nextErrors = { ...prev };
+        delete nextErrors[name];
+        return nextErrors;
+      });
+    }
+  };
+
   const handleSubmit = (event) => {
     event.preventDefault();
+
+    const validationErrors = validateForm(formData);
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors);
+      return;
+    }
+
+    if (isEditMode && existingStudent) {
+      updateStudent(existingStudent.id, formData);
+      navigate('/students', {
+        state: {
+          successMessage: `Student "${formData.fullName.trim()}" (${existingStudent.id}) updated successfully.`,
+        },
+      });
+      return;
+    }
+
+    const createdStudent = addStudent(formData);
+    navigate('/students', {
+      state: {
+        successMessage: `Student "${createdStudent.name}" (${createdStudent.id}) added successfully.`,
+      },
+    });
   };
+
+  const getFieldClass = (fieldName) =>
+    `w-full h-11 px-3.5 rounded border bg-surface text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:ring-1 ${
+      errors[fieldName]
+        ? 'border-error focus:border-error focus:ring-error'
+        : 'border-border focus:border-focus-ring focus:ring-focus-ring'
+    }`;
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-off-white text-on-off-white">
@@ -26,11 +171,15 @@ function AddStudent() {
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
           title="Students"
-          subtitle="Add a new student record to Learnova."
+          subtitle={
+            isEditMode
+              ? 'Update existing student record details.'
+              : 'Add a new student record to Learnova.'
+          }
           onOpenSidebar={() => setSidebarOpen(true)}
         />
 
-        {/* Centered Add New Student Form Content */}
+        {/* Centered Add / Edit Student Form Content */}
         <motion.main
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -51,192 +200,265 @@ function AddStudent() {
 
             <div className="flex flex-col gap-gutter-xs">
               <h1 className="font-headline text-headline-lg text-on-surface">
-                Add New Student
+                {isEditMode ? 'Edit Student' : 'Add New Student'}
               </h1>
               <p className="font-body text-body-md text-text-secondary">
-                Enter student details to create a new student record.
+                {isEditMode
+                  ? 'Update student details and save your changes.'
+                  : 'Enter student details to create a new student record.'}
               </p>
             </div>
           </section>
 
-          {/* White Form Container */}
-          <form
-            onSubmit={handleSubmit}
-            className="bg-surface border border-border rounded-md shadow-sm p-gutter-lg md:p-gutter-xl flex flex-col gap-gutter-xl"
-            noValidate
-          >
-            {/* Section 1: Personal Information */}
-            <fieldset className="flex flex-col">
-              <legend className="sr-only">Personal Information</legend>
-              <h2 className="font-title text-title-md text-on-surface pb-3 mb-6 border-b border-border w-full">
-                Personal Information
-              </h2>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
-                {/* Full Name */}
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-on-surface">
-                    Full Name
-                  </span>
-                  <input
-                    type="text"
-                    name="fullName"
-                    required
-                    placeholder="Enter full name"
-                    className="w-full h-11 px-3.5 rounded border border-border bg-surface text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                  />
-                </label>
-
-                {/* Email Address */}
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-on-surface">
-                    Email Address
-                  </span>
-                  <input
-                    type="email"
-                    name="email"
-                    required
-                    placeholder="student@learnova.edu"
-                    inputMode="email"
-                    className="w-full h-11 px-3.5 rounded border border-border bg-surface text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                  />
-                </label>
-
-                {/* Phone Number */}
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-on-surface">
-                    Phone Number
-                  </span>
-                  <input
-                    type="tel"
-                    name="phone"
-                    placeholder="+1 (555) 000-0000"
-                    inputMode="tel"
-                    className="w-full h-11 px-3.5 rounded border border-border bg-surface text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                  />
-                </label>
-
-                {/* Date of Birth */}
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-on-surface">
-                    Date of Birth
-                  </span>
-                  <input
-                    type="date"
-                    name="dob"
-                    className="w-full h-11 px-3.5 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                  />
-                </label>
-
-                {/* Gender */}
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-on-surface">
-                    Gender
-                  </span>
-                  <select
-                    name="gender"
-                    defaultValue=""
-                    className="w-full h-11 px-3.5 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                  >
-                    <option value="">Select gender</option>
-                    <option value="male">Male</option>
-                    <option value="female">Female</option>
-                    <option value="other">Other</option>
-                  </select>
-                </label>
-              </div>
-            </fieldset>
-
-            {/* Section 2: Academic Information */}
-            <fieldset className="flex flex-col pt-gutter-sm">
-              <legend className="sr-only">Academic Information</legend>
-              <h2 className="font-title text-title-md text-on-surface pb-3 mb-6 border-b border-border w-full">
-                Academic Information
-              </h2>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
-                {/* Student ID (Read-only) */}
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-on-surface">
-                    Student ID
-                  </span>
-                  <input
-                    type="text"
-                    name="studentId"
-                    readOnly
-                    placeholder="Automatically generated"
-                    className="w-full h-11 px-3.5 rounded border border-border bg-off-white text-text-secondary font-body text-body-sm placeholder:text-text-secondary cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  />
-                </label>
-
-                {/* Course */}
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-on-surface">
-                    Course
-                  </span>
-                  <select
-                    name="course"
-                    defaultValue=""
-                    required
-                    className="w-full h-11 px-3.5 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                  >
-                    <option value="">Select course</option>
-                    <option value="cs">Computer Science</option>
-                    <option value="ba">Business Administration</option>
-                    <option value="da">Data Analytics</option>
-                    <option value="math">Mathematics</option>
-                    <option value="me">Mechanical Engineering</option>
-                  </select>
-                </label>
-
-                {/* Enrollment Date */}
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-on-surface">
-                    Enrollment Date
-                  </span>
-                  <input
-                    type="date"
-                    name="enrollmentDate"
-                    required
-                    className="w-full h-11 px-3.5 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                  />
-                </label>
-
-                {/* Student Status */}
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-on-surface">
-                    Student Status
-                  </span>
-                  <select
-                    name="status"
-                    defaultValue="active"
-                    className="w-full h-11 px-3.5 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                  >
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                  </select>
-                </label>
-              </div>
-            </fieldset>
-
-            {/* Form Actions */}
-            <div className="pt-gutter-lg border-t border-border flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-gutter-md">
+          {isEditMode && !existingStudent ? (
+            <div className="bg-surface border border-border rounded-md shadow-sm p-gutter-lg md:p-gutter-xl flex flex-col items-start gap-gutter-md">
+              <p className="font-body text-body-md text-on-surface">
+                Student record <span className="font-label">{id}</span> was not found.
+              </p>
               <Link
                 to="/students"
-                className="inline-flex items-center justify-center px-gutter-lg py-2.5 rounded border border-border bg-surface text-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex items-center justify-center px-gutter-lg py-2.5 rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-hover"
               >
-                <span>Cancel</span>
+                Return to Students
               </Link>
-
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
-              >
-                <MdCheck className="text-muted-gold text-[18px]" aria-hidden="true" />
-                <span>Save Student</span>
-              </button>
             </div>
-          </form>
+          ) : (
+            /* White Form Container */
+            <form
+              onSubmit={handleSubmit}
+              className="bg-surface border border-border rounded-md shadow-sm p-gutter-lg md:p-gutter-xl flex flex-col gap-gutter-xl"
+              noValidate
+            >
+              {/* Section 1: Personal Information */}
+              <fieldset className="flex flex-col">
+                <legend className="sr-only">Personal Information</legend>
+                <h2 className="font-title text-title-md text-on-surface pb-3 mb-6 border-b border-border w-full">
+                  Personal Information
+                </h2>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+                  {/* Full Name */}
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Full Name
+                    </span>
+                    <input
+                      type="text"
+                      name="fullName"
+                      value={formData.fullName}
+                      onChange={handleChange}
+                      required
+                      placeholder="Enter full name"
+                      className={getFieldClass('fullName')}
+                    />
+                    {errors.fullName && (
+                      <span className="font-label text-label-sm text-error">
+                        {errors.fullName}
+                      </span>
+                    )}
+                  </label>
+
+                  {/* Email Address */}
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Email Address
+                    </span>
+                    <input
+                      type="email"
+                      name="email"
+                      value={formData.email}
+                      onChange={handleChange}
+                      required
+                      placeholder="student@learnova.edu"
+                      inputMode="email"
+                      className={getFieldClass('email')}
+                    />
+                    {errors.email && (
+                      <span className="font-label text-label-sm text-error">
+                        {errors.email}
+                      </span>
+                    )}
+                  </label>
+
+                  {/* Phone Number */}
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Phone Number
+                    </span>
+                    <input
+                      type="tel"
+                      name="phone"
+                      value={formData.phone}
+                      onChange={handleChange}
+                      required
+                      placeholder="+1 (555) 000-0000"
+                      inputMode="tel"
+                      className={getFieldClass('phone')}
+                    />
+                    {errors.phone && (
+                      <span className="font-label text-label-sm text-error">
+                        {errors.phone}
+                      </span>
+                    )}
+                  </label>
+
+                  {/* Date of Birth */}
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Date of Birth
+                    </span>
+                    <input
+                      type="date"
+                      name="dob"
+                      value={formData.dob}
+                      onChange={handleChange}
+                      required
+                      className={getFieldClass('dob')}
+                    />
+                    {errors.dob && (
+                      <span className="font-label text-label-sm text-error">
+                        {errors.dob}
+                      </span>
+                    )}
+                  </label>
+
+                  {/* Gender */}
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Gender
+                    </span>
+                    <select
+                      name="gender"
+                      value={formData.gender}
+                      onChange={handleChange}
+                      required
+                      className={getFieldClass('gender')}
+                    >
+                      <option value="">Select gender</option>
+                      <option value="male">Male</option>
+                      <option value="female">Female</option>
+                      <option value="other">Other</option>
+                    </select>
+                    {errors.gender && (
+                      <span className="font-label text-label-sm text-error">
+                        {errors.gender}
+                      </span>
+                    )}
+                  </label>
+                </div>
+              </fieldset>
+
+              {/* Section 2: Academic Information */}
+              <fieldset className="flex flex-col pt-gutter-sm">
+                <legend className="sr-only">Academic Information</legend>
+                <h2 className="font-title text-title-md text-on-surface pb-3 mb-6 border-b border-border w-full">
+                  Academic Information
+                </h2>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+                  {/* Student ID (Read-only) */}
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Student ID
+                    </span>
+                    <input
+                      type="text"
+                      name="studentId"
+                      value={isEditMode ? existingStudent.id : nextStudentId}
+                      readOnly
+                      className="w-full h-11 px-3.5 rounded border border-border bg-off-white text-text-secondary font-body text-body-sm cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring tabular-nums"
+                    />
+                  </label>
+
+                  {/* Course */}
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Course
+                    </span>
+                    <select
+                      name="course"
+                      value={formData.course}
+                      onChange={handleChange}
+                      required
+                      className={getFieldClass('course')}
+                    >
+                      <option value="">Select course</option>
+                      <option value="cs">Computer Science</option>
+                      <option value="ba">Business Administration</option>
+                      <option value="da">Data Analytics</option>
+                      <option value="math">Mathematics</option>
+                      <option value="me">Mechanical Engineering</option>
+                    </select>
+                    {errors.course && (
+                      <span className="font-label text-label-sm text-error">
+                        {errors.course}
+                      </span>
+                    )}
+                  </label>
+
+                  {/* Enrollment Date */}
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Enrollment Date
+                    </span>
+                    <input
+                      type="date"
+                      name="enrollmentDate"
+                      value={formData.enrollmentDate}
+                      onChange={handleChange}
+                      required
+                      className={getFieldClass('enrollmentDate')}
+                    />
+                    {errors.enrollmentDate && (
+                      <span className="font-label text-label-sm text-error">
+                        {errors.enrollmentDate}
+                      </span>
+                    )}
+                  </label>
+
+                  {/* Student Status */}
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Student Status
+                    </span>
+                    <select
+                      name="status"
+                      value={formData.status}
+                      onChange={handleChange}
+                      required
+                      className={getFieldClass('status')}
+                    >
+                      <option value="active">Active</option>
+                      <option value="inactive">Inactive</option>
+                    </select>
+                    {errors.status && (
+                      <span className="font-label text-label-sm text-error">
+                        {errors.status}
+                      </span>
+                    )}
+                  </label>
+                </div>
+              </fieldset>
+
+              {/* Form Actions */}
+              <div className="pt-gutter-lg border-t border-border flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-gutter-md">
+                <Link
+                  to="/students"
+                  className="inline-flex items-center justify-center px-gutter-lg py-2.5 rounded border border-border bg-surface text-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <span>Cancel</span>
+                </Link>
+
+                <button
+                  type="submit"
+                  className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+                >
+                  <MdCheck className="text-muted-gold text-[18px]" aria-hidden="true" />
+                  <span>{isEditMode ? 'Update Student' : 'Save Student'}</span>
+                </button>
+              </div>
+            </form>
+          )}
         </motion.main>
       </div>
     </div>

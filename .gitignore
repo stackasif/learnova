@@ -10,9 +10,10 @@ dist-ssr/
 .env.local
 .env.*.local
 
-# Logs
+# Logs & Archives
 *.log
 npm-debug.log*
+*.zip
 
 # Editor & OS files
 .DS_Store
