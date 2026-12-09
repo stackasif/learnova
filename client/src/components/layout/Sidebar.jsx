@@ -14,8 +14,8 @@ import learnovaIcon from '../../assets/learnova-icon.png';
 const NAV_ITEMS = [
   { label: 'Overview', href: '/dashboard', icon: MdOutlineDashboard, isRoute: true },
   { label: 'Students', href: '/students', icon: MdOutlineSchool, isRoute: true },
-  { label: 'Trainers', href: '/trainers', icon: MdOutlinePerson, isRoute: true },
   { label: 'Courses', href: '/courses', icon: MdOutlineMenuBook, isRoute: true },
+  { label: 'Trainers', href: '/trainers', icon: MdOutlinePerson, isRoute: true },
   { label: 'Attendance', href: '/attendance', icon: MdOutlineEventAvailable, isRoute: true },
 ];
 

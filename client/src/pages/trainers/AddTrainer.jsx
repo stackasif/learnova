@@ -7,6 +7,7 @@ import TopBar from '../../components/layout/TopBar';
 import { useTrainers } from '../../context/trainerContext';
 import { useCourses } from '../../context/courseContext';
 import { DEPARTMENTS } from '../../data/instituteData';
+import { getCourseTrainerIds } from '../../utils/courseHelpers';
 
 // Default empty values for a new trainer
 const EMPTY_TRAINER_FORM = {
@@ -157,7 +158,7 @@ function AddTrainer() {
   let initialCourseIds = [];
   if (isEditMode && existingTrainer) {
     initialCourseIds = courses
-      .filter((course) => course.trainerId === existingTrainer.id)
+      .filter((course) => getCourseTrainerIds(course).includes(existingTrainer.id))
       .map((course) => course.id);
   }
 

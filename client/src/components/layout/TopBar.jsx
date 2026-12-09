@@ -1,9 +1,9 @@
-import { MdMenu, MdSearch, MdOutlineNotifications } from 'react-icons/md';
+import { MdMenu, MdOutlineNotifications } from 'react-icons/md';
 
 /**
  * TopBar Component
  * Sticky top navigation bar with mobile menu toggle, page heading,
- * global search input, notifications button, and admin profile badge.
+ * notifications button, and admin profile badge.
  */
 function TopBar({ title, subtitle, onOpenSidebar }) {
   return (
@@ -28,21 +28,8 @@ function TopBar({ title, subtitle, onOpenSidebar }) {
           </div>
         </div>
 
-        {/* Search, Notifications & Admin Profile */}
-        <div className="flex items-center justify-between md:justify-end gap-gutter-md">
-          <label className="relative flex items-center flex-1 md:flex-initial md:w-64">
-            <span className="sr-only">Search anything</span>
-            <MdSearch
-              aria-hidden="true"
-              className="text-text-muted absolute left-3 pointer-events-none text-[18px]"
-            />
-            <input
-              type="search"
-              placeholder="Search anything..."
-              className="w-full pl-9 pr-3 py-2 rounded border border-border bg-off-white text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:bg-surface focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-            />
-          </label>
-
+        {/* Notifications & Admin Profile */}
+        <div className="flex items-center justify-end gap-gutter-md">
           <button
             type="button"
             aria-label="Notifications"

@@ -18,6 +18,7 @@ import Pagination from '../../components/common/Pagination';
 import { useStudents } from '../../context/studentContext';
 import { useCourses } from '../../context/courseContext';
 import { useTrainers } from '../../context/trainerContext';
+import { getCourseTrainerNames } from '../../utils/courseHelpers';
 
 const ITEMS_PER_PAGE = 5;
 
@@ -65,11 +66,6 @@ function StudentManagement() {
       course = courses.find((item) => item.id === student.courseId) || null;
     }
 
-    let trainer = null;
-    if (course && course.trainerId) {
-      trainer = trainers.find((item) => item.id === course.trainerId) || null;
-    }
-
     let courseName = student.legacyCourseName || 'Unassigned';
     let department = 'Pending Review';
     let trainerName = 'Pending Review';
@@ -77,7 +73,8 @@ function StudentManagement() {
     if (course) {
       courseName = course.name;
       department = course.department;
-      trainerName = trainer ? trainer.name : 'Not Assigned Yet';
+      const assignedNames = getCourseTrainerNames(course, trainers);
+      trainerName = assignedNames.length > 0 ? assignedNames.join(', ') : 'Not Assigned Yet';
     }
 
     const needsReview = !course || Boolean(student.migrationStatus);

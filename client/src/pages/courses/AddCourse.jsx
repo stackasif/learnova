@@ -6,13 +6,14 @@ import Sidebar from '../../components/layout/Sidebar';
 import TopBar from '../../components/layout/TopBar';
 import { useCourses } from '../../context/courseContext';
 import { useTrainers } from '../../context/trainerContext';
+import { getCourseTrainerIds } from '../../utils/courseHelpers';
 
 // Default empty values for a new course
 const EMPTY_COURSE_FORM = {
   courseName: '',
   courseCode: '',
   department: '',
-  trainerId: '',
+  trainerIds: [],
   duration: '',
   fee: '',
   status: 'active',
@@ -39,7 +40,7 @@ function createFormValues(course) {
     courseName: course.name || '',
     courseCode: course.code || '',
     department: course.department || '',
-    trainerId: course.trainerId || '',
+    trainerIds: getCourseTrainerIds(course),
     duration: course.duration || '',
     fee: savedFee,
     status: savedStatus,
@@ -148,24 +149,20 @@ function AddCourse() {
     const fieldValue = event.target.value;
 
     if (fieldName === 'department') {
-      // Reset trainerId if the current trainer does not belong to the new department
-      let nextTrainerId = '';
-      if (formData.trainerId) {
-        const stillValid = trainers.some(
+      // Keep only trainers who belong to the newly chosen department
+      const nextTrainerIds = formData.trainerIds.filter((trainerId) =>
+        trainers.some(
           (trainer) =>
-            trainer.id === formData.trainerId &&
+            trainer.id === trainerId &&
             Array.isArray(trainer.departments) &&
             trainer.departments.includes(fieldValue)
-        );
-        if (stillValid) {
-          nextTrainerId = formData.trainerId;
-        }
-      }
+        )
+      );
 
       setFormData({
         ...formData,
         department: fieldValue,
-        trainerId: nextTrainerId,
+        trainerIds: nextTrainerIds,
       });
     } else {
       setFormData({
@@ -382,24 +379,51 @@ function AddCourse() {
                     )}
                   </label>
 
-                  <label className="flex flex-col gap-gutter-xs">
+                  <div className="flex flex-col gap-gutter-xs sm:col-span-2">
                     <span className="font-label text-label-md text-on-surface">
-                      Assigned Trainer
+                      Assigned Trainer(s)
                     </span>
-                    <select
-                      name="trainerId"
-                      value={formData.trainerId}
-                      onChange={handleChange}
-                      className={getInputStyle('trainerId')}
-                    >
-                      <option value="">Not Assigned Yet</option>
-                      {availableTrainers.map((trainer) => (
-                        <option key={trainer.id} value={trainer.id}>
-                          {trainer.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {availableTrainers.length === 0 ? (
+                        <span className="font-body text-body-sm text-text-muted">
+                          No trainers available for this department (Not Assigned Yet).
+                        </span>
+                      ) : (
+                        availableTrainers.map((trainer) => {
+                          const isChecked = formData.trainerIds.includes(trainer.id);
+                          return (
+                            <label
+                              key={trainer.id}
+                              className={`inline-flex items-center gap-2 px-3 py-2 rounded border cursor-pointer font-body text-body-sm transition-colors ${
+                                isChecked
+                                  ? 'bg-primary text-on-primary border-primary'
+                                  : 'bg-surface text-on-surface border-border hover:bg-surface-subtle'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => {
+                                  const nextTrainerIds = isChecked
+                                    ? formData.trainerIds.filter((id) => id !== trainer.id)
+                                    : [...formData.trainerIds, trainer.id];
+                                  setFormData({
+                                    ...formData,
+                                    trainerIds: nextTrainerIds,
+                                  });
+                                }}
+                                className="sr-only"
+                              />
+                              <span>{trainer.name}</span>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                    <span className="font-body text-body-sm text-text-muted">
+                      Leave all unselected for &ldquo;Not Assigned Yet&rdquo;, or select multiple trainers.
+                    </span>
+                  </div>
 
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">

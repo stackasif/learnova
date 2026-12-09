@@ -16,6 +16,7 @@ import { useAttendance } from '../../context/attendanceContext';
 import { useCourses } from '../../context/courseContext';
 import { useStudents } from '../../context/studentContext';
 import { useTrainers } from '../../context/trainerContext';
+import { getCourseTrainerIds, getCourseTrainerNames } from '../../utils/courseHelpers';
 
 // Number of attendance rows to show per page
 const ITEMS_PER_PAGE = 5;
@@ -89,16 +90,9 @@ export default function AttendanceManagement() {
       }
     }
 
-    // Find the trainer assigned to that course
-    let matchedTrainer = null;
-    if (matchedCourse && matchedCourse.trainerId) {
-      for (let i = 0; i < trainers.length; i += 1) {
-        if (trainers[i].id === matchedCourse.trainerId) {
-          matchedTrainer = trainers[i];
-          break;
-        }
-      }
-    }
+    // Find the trainers assigned to that course
+    const assignedTrainerIds = getCourseTrainerIds(matchedCourse);
+    const assignedTrainerNames = getCourseTrainerNames(matchedCourse, trainers);
 
     // Determine course name, department, and trainer name
     let courseName = 'Unassigned';
@@ -113,12 +107,9 @@ export default function AttendanceManagement() {
       department = matchedCourse.department;
     }
 
-    let trainerId = null;
-    let trainerName = 'Not Assigned Yet';
-    if (matchedTrainer) {
-      trainerId = matchedTrainer.id;
-      trainerName = matchedTrainer.name;
-    }
+    const trainerId = assignedTrainerIds[0] || null;
+    const trainerName =
+      assignedTrainerNames.length > 0 ? assignedTrainerNames.join(', ') : 'Not Assigned Yet';
 
     return {
       courseId: student.courseId || null,

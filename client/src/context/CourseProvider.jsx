@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CourseContext } from './courseContext';
 import { DEPARTMENTS, INITIAL_COURSES, STORAGE_KEYS } from '../data/instituteData';
+import { getCourseTrainerIds } from '../utils/courseHelpers';
 
 const ICON_KEYS_BY_DEPT = {
   'Web Development': 'computer',
@@ -58,12 +59,18 @@ export function CourseProvider({ children }) {
 
   const addCourse = (formData) => {
     const generatedId = generateNextCourseId(courses);
+    const nextTrainerIds = Array.isArray(formData.trainerIds)
+      ? formData.trainerIds.filter(Boolean)
+      : formData.trainerId
+        ? [formData.trainerId]
+        : [];
     const newCourse = {
       id: generatedId,
       code: formData.courseCode.trim().toUpperCase(),
       name: formData.courseName.trim(),
       department: formData.department,
-      trainerId: formData.trainerId || null,
+      trainerId: nextTrainerIds[0] || null,
+      trainerIds: nextTrainerIds,
       duration: formData.duration,
       fee: Number(formData.fee),
       description: formData.description.trim(),
@@ -77,6 +84,11 @@ export function CourseProvider({ children }) {
 
   const updateCourse = (courseId, formData) => {
     let updatedRecord = null;
+    const nextTrainerIds = Array.isArray(formData.trainerIds)
+      ? formData.trainerIds.filter(Boolean)
+      : formData.trainerId
+        ? [formData.trainerId]
+        : [];
 
     setCourses((prev) =>
       prev.map((course) => {
@@ -88,7 +100,8 @@ export function CourseProvider({ children }) {
           code: formData.courseCode.trim().toUpperCase(),
           name: formData.courseName.trim(),
           department: formData.department,
-          trainerId: formData.trainerId || null,
+          trainerId: nextTrainerIds[0] || null,
+          trainerIds: nextTrainerIds,
           duration: formData.duration,
           fee: Number(formData.fee),
           description: formData.description.trim(),
@@ -109,17 +122,22 @@ export function CourseProvider({ children }) {
   };
 
   /**
-   * Syncs which courses are assigned to a given trainer without duplicating course lists.
+   * Syncs which courses are assigned to a given trainer without removing co-trainers.
    */
   const assignTrainerToCourses = (trainerId, selectedCourseIds) => {
     const selectedSet = new Set(selectedCourseIds);
     setCourses((prev) =>
       prev.map((course) => {
-        if (selectedSet.has(course.id)) {
-          return { ...course, trainerId };
+        const currentIds = getCourseTrainerIds(course);
+        const isSelected = selectedSet.has(course.id);
+
+        if (isSelected && !currentIds.includes(trainerId)) {
+          const nextIds = [...currentIds, trainerId];
+          return { ...course, trainerId: nextIds[0] || null, trainerIds: nextIds };
         }
-        if (course.trainerId === trainerId) {
-          return { ...course, trainerId: null };
+        if (!isSelected && currentIds.includes(trainerId)) {
+          const nextIds = currentIds.filter((id) => id !== trainerId);
+          return { ...course, trainerId: nextIds[0] || null, trainerIds: nextIds };
         }
         return course;
       })

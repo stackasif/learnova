@@ -22,6 +22,7 @@ import Pagination from '../../components/common/Pagination';
 import { useCourses } from '../../context/courseContext';
 import { useStudents } from '../../context/studentContext';
 import { useTrainers } from '../../context/trainerContext';
+import { getCourseTrainerNames } from '../../utils/courseHelpers';
 
 const ITEMS_PER_PAGE = 5;
 
@@ -66,11 +67,13 @@ function CourseManagement() {
     return students.filter((student) => student.courseId === courseId).length;
   }
 
-  // Helper: find the trainer's name from trainerId
-  function getTrainerName(trainerId) {
-    if (!trainerId) return null;
-    const foundTrainer = trainers.find((trainer) => trainer.id === trainerId);
-    return foundTrainer ? foundTrainer.name : null;
+  // Helper: find all trainer names assigned to a course
+  function getAssignedTrainerText(course) {
+    const names = getCourseTrainerNames(course, trainers);
+    if (names.length === 0) {
+      return null;
+    }
+    return names.join(', ');
   }
 
   // Calculate total enrolled students across all courses
@@ -381,7 +384,7 @@ function CourseManagement() {
                     paginatedCourses.map((course) => {
                       const CourseIcon = ICON_MAP[course.iconKey] || MdOutlineMenuBook;
                       const liveEnrolled = getCourseEnrolledCount(course.id);
-                      const trainerName = getTrainerName(course.trainerId);
+                      const trainerName = getAssignedTrainerText(course);
 
                       let studentWord = 'students';
                       if (liveEnrolled === 1) {
