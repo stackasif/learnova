@@ -14,48 +14,37 @@ import {
 } from 'react-icons/md';
 import Sidebar from '../components/Sidebar';
 import TopBar from '../components/TopBar';
+import Pagination from '../components/Pagination';
 import { useStudents } from '../context/studentContext';
+import { useCourses } from '../context/courseContext';
+import { useTrainers } from '../context/trainerContext';
+
+const ITEMS_PER_PAGE = 5;
 
 /**
  * StudentManagement Page
- * Displays student records from StudentContext (synced with localStorage).
+ * Resolves Course, Department, and Assigned Trainer dynamically from CourseContext + TrainerContext
+ * via `courseId`, and clearly flags any migrated/deleted-course records as Needs Review.
  */
 function StudentManagement() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [studentToDelete, setStudentToDelete] = useState(null);
   const [localMessage, setLocalMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCourse, setSelectedCourse] = useState('');
+  const [selectedDepartment, setSelectedDepartment] = useState('');
+  const [selectedCourseId, setSelectedCourseId] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+
   const location = useLocation();
   const navigate = useNavigate();
   const { students, deleteStudent } = useStudents();
+  const { courses, departments } = useCourses();
+  const { trainers } = useTrainers();
 
   const successMessage = localMessage || location.state?.successMessage || '';
   const activeCount = students.filter((student) => student.status === 'Active').length;
   const inactiveCount = students.filter((student) => student.status === 'Inactive').length;
-
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredStudents = students.filter((student) => {
-    const matchesSearch =
-      !normalizedQuery ||
-      student.name.toLowerCase().includes(normalizedQuery) ||
-      student.id.toLowerCase().includes(normalizedQuery) ||
-      student.email.toLowerCase().includes(normalizedQuery);
-
-    const matchesCourse = !selectedCourse || student.course === selectedCourse;
-    const matchesStatus = !selectedStatus || student.status === selectedStatus;
-
-    return matchesSearch && matchesCourse && matchesStatus;
-  });
-
-  const hasActiveFilters = Boolean(searchQuery || selectedCourse || selectedStatus);
-
-  const handleClearFilters = () => {
-    setSearchQuery('');
-    setSelectedCourse('');
-    setSelectedStatus('');
-  };
 
   const summaryCards = [
     {
@@ -75,6 +64,69 @@ function StudentManagement() {
     },
   ];
 
+  // Enrich each student dynamically from CourseContext + TrainerContext
+  const resolveStudentDetails = (student) => {
+    const course = student.courseId
+      ? courses.find((c) => c.id === student.courseId) || null
+      : null;
+    const trainer =
+      course && course.trainerId
+        ? trainers.find((t) => t.id === course.trainerId) || null
+        : null;
+
+    return {
+      course,
+      courseName: course ? course.name : student.legacyCourseName || 'Unassigned',
+      department: course ? course.department : 'Pending Review',
+      trainerName: !course
+        ? 'Pending Review'
+        : trainer
+          ? trainer.name
+          : 'Not Assigned Yet',
+      needsReview: !course || Boolean(student.migrationStatus),
+      reviewLabel: student.migrationStatus || (!course ? 'Needs Review' : null),
+    };
+  };
+
+  const filterCourseOptions = selectedDepartment
+    ? courses.filter((course) => course.department === selectedDepartment)
+    : courses;
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredStudents = students.filter((student) => {
+    const details = resolveStudentDetails(student);
+    const matchesSearch =
+      !normalizedQuery ||
+      student.name.toLowerCase().includes(normalizedQuery) ||
+      student.id.toLowerCase().includes(normalizedQuery) ||
+      student.email.toLowerCase().includes(normalizedQuery);
+
+    const matchesDepartment =
+      !selectedDepartment || details.department === selectedDepartment;
+    const matchesCourse = !selectedCourseId || student.courseId === selectedCourseId;
+    const matchesStatus = !selectedStatus || student.status === selectedStatus;
+
+    return matchesSearch && matchesDepartment && matchesCourse && matchesStatus;
+  });
+
+  const hasActiveFilters = Boolean(
+    searchQuery || selectedDepartment || selectedCourseId || selectedStatus
+  );
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedStudents = filteredStudents.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE
+  );
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setSelectedDepartment('');
+    setSelectedCourseId('');
+    setSelectedStatus('');
+    setCurrentPage(1);
+  };
+
   const dismissNotification = () => {
     setLocalMessage('');
     if (location.state?.successMessage) {
@@ -93,25 +145,21 @@ function StudentManagement() {
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-off-white text-on-off-white">
-      {/* Left Navigation Sidebar */}
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
-      {/* Main Content Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
           title="Students"
-          subtitle="Manage and organize all student records in one place."
+          subtitle="Manage and organize all student enrollments in one place."
           onOpenSidebar={() => setSidebarOpen(true)}
         />
 
-        {/* Main Student Management Content */}
         <motion.main
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.25, ease: 'easeOut' }}
           className="flex-1 p-page-margin md:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto"
         >
-          {/* Success Notification Banner */}
           {successMessage && (
             <div
               role="status"
@@ -139,7 +187,7 @@ function StudentManagement() {
                 Student Management
               </h1>
               <p className="font-body text-body-md text-text-secondary">
-                Manage and organize all student records in one place.
+                Manage and organize all student enrollments across institute courses.
               </p>
             </div>
 
@@ -188,7 +236,7 @@ function StudentManagement() {
             aria-label="Search and filter students"
             className="bg-surface border border-border rounded-md shadow-sm p-gutter-md"
           >
-            <div className="flex flex-col md:flex-row md:items-center gap-gutter-md">
+            <div className="flex flex-col lg:flex-row lg:items-center gap-gutter-md">
               <label className="relative flex items-center flex-1">
                 <span className="sr-only">Search by name, student ID, or email</span>
                 <MdSearch
@@ -198,26 +246,52 @@ function StudentManagement() {
                 <input
                   type="search"
                   value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onChange={(event) => {
+                    setSearchQuery(event.target.value);
+                    setCurrentPage(1);
+                  }}
                   placeholder="Search by name, student ID, or email..."
                   className="w-full pl-9 pr-3.5 py-2 rounded border border-border bg-off-white text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:bg-surface focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
                 />
               </label>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-md shrink-0">
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-gutter-md shrink-0">
+                <label className="flex items-center">
+                  <span className="sr-only">Filter by department</span>
+                  <select
+                    value={selectedDepartment}
+                    onChange={(event) => {
+                      setSelectedDepartment(event.target.value);
+                      setSelectedCourseId('');
+                      setCurrentPage(1);
+                    }}
+                    className="w-full sm:w-44 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
+                  >
+                    <option value="">All Departments</option>
+                    {departments.map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
                 <label className="flex items-center">
                   <span className="sr-only">Filter by course</span>
                   <select
-                    value={selectedCourse}
-                    onChange={(event) => setSelectedCourse(event.target.value)}
+                    value={selectedCourseId}
+                    onChange={(event) => {
+                      setSelectedCourseId(event.target.value);
+                      setCurrentPage(1);
+                    }}
                     className="w-full sm:w-48 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
                   >
                     <option value="">All Courses</option>
-                    <option value="Computer Science">Computer Science</option>
-                    <option value="Business Administration">Business Administration</option>
-                    <option value="Data Analytics">Data Analytics</option>
-                    <option value="Mathematics">Mathematics</option>
-                    <option value="Mechanical Engineering">Mechanical Engineering</option>
+                    {filterCourseOptions.map((course) => (
+                      <option key={course.id} value={course.id}>
+                        {course.name}
+                      </option>
+                    ))}
                   </select>
                 </label>
 
@@ -225,8 +299,11 @@ function StudentManagement() {
                   <span className="sr-only">Filter by status</span>
                   <select
                     value={selectedStatus}
-                    onChange={(event) => setSelectedStatus(event.target.value)}
-                    className="w-full sm:w-40 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
+                    onChange={(event) => {
+                      setSelectedStatus(event.target.value);
+                      setCurrentPage(1);
+                    }}
+                    className="w-full sm:w-36 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
                   >
                     <option value="">All Status</option>
                     <option value="Active">Active</option>
@@ -262,10 +339,13 @@ function StudentManagement() {
                       Student ID
                     </th>
                     <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
+                      Department
+                    </th>
+                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
                       Course
                     </th>
                     <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
-                      Email
+                      Assigned Trainer
                     </th>
                     <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
                       Enrollment Date
@@ -279,9 +359,9 @@ function StudentManagement() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredStudents.length === 0 ? (
+                  {paginatedStudents.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-gutter-md py-8 text-center">
+                      <td colSpan={8} className="px-gutter-md py-8 text-center">
                         <div className="flex flex-col items-center gap-gutter-sm">
                           <p className="font-body text-body-sm text-text-secondary">
                             {hasActiveFilters
@@ -301,127 +381,104 @@ function StudentManagement() {
                       </td>
                     </tr>
                   ) : (
-                    filteredStudents.map((student) => (
-                    <tr
-                      key={student.id}
-                      className="hover:bg-off-white/60 transition-colors duration-state-change ease-state-change"
-                    >
-                      <td className="px-gutter-md py-3.5">
-                        <div className="flex items-center gap-gutter-sm">
-                          <span
-                            className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm shrink-0 ${student.avatarStyle}`}
-                            aria-hidden="true"
-                          >
-                            {student.initials}
-                          </span>
-                          <span className="font-label text-label-md text-on-surface">
-                            {student.name}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
-                        {student.id}
-                      </td>
-                      <td className="px-gutter-md py-3.5 font-body text-body-sm text-on-surface">
-                        {student.course}
-                      </td>
-                      <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary">
-                        {student.email}
-                      </td>
-                      <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
-                        {student.date}
-                      </td>
-                      <td className="px-gutter-md py-3.5">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${
-                            student.status === 'Active'
-                              ? 'bg-success-surface text-on-success-surface'
-                              : 'bg-surface-muted text-text-secondary'
-                          }`}
+                    paginatedStudents.map((student) => {
+                      const details = resolveStudentDetails(student);
+                      return (
+                        <tr
+                          key={student.id}
+                          className="hover:bg-off-white/60 transition-colors duration-state-change ease-state-change"
                         >
-                          {student.status}
-                        </span>
-                      </td>
-                      <td className="px-gutter-md py-3.5 text-right">
-                        <div className="inline-flex items-center justify-end gap-gutter-xs">
-                          <Link
-                            to={`/students/edit/${student.id}`}
-                            aria-label={`Edit ${student.name}`}
-                            className="inline-flex items-center justify-center w-8 h-8 rounded text-text-secondary hover:text-on-surface hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                          >
-                            <MdOutlineEdit className="text-[18px]" aria-hidden="true" />
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => setStudentToDelete(student)}
-                            aria-label={`Delete ${student.name}`}
-                            className="inline-flex items-center justify-center w-8 h-8 rounded text-text-secondary hover:text-error hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                          >
-                            <MdOutlineDelete className="text-[18px]" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                    ))
+                          <td className="px-gutter-md py-3.5">
+                            <div className="flex items-center gap-gutter-sm">
+                              <span
+                                className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm shrink-0 ${student.avatarStyle}`}
+                                aria-hidden="true"
+                              >
+                                {student.initials}
+                              </span>
+                              <div className="flex flex-col">
+                                <span className="font-label text-label-md text-on-surface whitespace-nowrap">
+                                  {student.name}
+                                </span>
+                                <span className="font-body text-label-sm text-text-secondary">
+                                  {student.email}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums whitespace-nowrap">
+                            {student.id}
+                          </td>
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-on-surface whitespace-nowrap">
+                            {details.department === 'Pending Review' ? (
+                              <span className="text-text-muted">Pending Review</span>
+                            ) : (
+                              details.department
+                            )}
+                          </td>
+                          <td className="px-gutter-md py-3.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-body text-body-sm text-on-surface">
+                                {details.courseName}
+                              </span>
+                              {details.needsReview && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-off-white border border-muted-gold font-label text-label-sm text-on-surface whitespace-nowrap">
+                                  {details.reviewLabel}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary whitespace-nowrap">
+                            {details.trainerName}
+                          </td>
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums whitespace-nowrap">
+                            {student.date}
+                          </td>
+                          <td className="px-gutter-md py-3.5">
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${
+                                student.status === 'Active'
+                                  ? 'bg-success-surface text-on-success-surface'
+                                  : 'bg-surface-muted text-text-secondary'
+                              }`}
+                            >
+                              {student.status}
+                            </span>
+                          </td>
+                          <td className="px-gutter-md py-3.5 text-right">
+                            <div className="inline-flex items-center justify-end gap-gutter-xs">
+                              <Link
+                                to={`/students/edit/${student.id}`}
+                                aria-label={`Edit ${student.name}`}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded text-text-secondary hover:text-on-surface hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                              >
+                                <MdOutlineEdit className="text-[18px]" aria-hidden="true" />
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => setStudentToDelete(student)}
+                                aria-label={`Delete ${student.name}`}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded text-text-secondary hover:text-error hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                              >
+                                <MdOutlineDelete className="text-[18px]" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
 
-            {/* Pagination Footer */}
-            <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md px-gutter-lg py-gutter-md border-t border-border bg-surface">
-              <p className="font-body text-body-sm text-text-secondary tabular-nums">
-                {filteredStudents.length === 0
-                  ? `Showing 0 of ${students.length} students.`
-                  : `Showing 1–${filteredStudents.length} of ${students.length} students.`}
-              </p>
-
-              <nav aria-label="Pagination" className="flex items-center gap-gutter-xs">
-                <button
-                  type="button"
-                  disabled
-                  className="px-3 py-1.5 rounded border border-border bg-off-white text-text-secondary font-label text-label-sm disabled:cursor-not-allowed"
-                >
-                  Previous
-                </button>
-
-                <button
-                  type="button"
-                  aria-current="page"
-                  className="w-8 h-8 rounded bg-primary text-on-primary font-label text-label-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  1
-                </button>
-                <button
-                  type="button"
-                  className="w-8 h-8 rounded border border-border bg-surface text-on-surface font-label text-label-sm tabular-nums hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  2
-                </button>
-                <button
-                  type="button"
-                  className="w-8 h-8 rounded border border-border bg-surface text-on-surface font-label text-label-sm tabular-nums hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  3
-                </button>
-                <span className="px-1.5 font-body text-body-sm text-text-secondary" aria-hidden="true">
-                  …
-                </span>
-                <button
-                  type="button"
-                  className="px-2.5 h-8 rounded border border-border bg-surface text-on-surface font-label text-label-sm tabular-nums hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  209
-                </button>
-
-                <button
-                  type="button"
-                  className="px-3 py-1.5 rounded border border-border bg-surface text-on-surface font-label text-label-sm hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  Next
-                </button>
-              </nav>
-            </footer>
+            <Pagination
+              currentPage={safePage}
+              totalItems={filteredStudents.length}
+              itemsPerPage={ITEMS_PER_PAGE}
+              onPageChange={setCurrentPage}
+              itemLabel="students"
+            />
           </section>
         </motion.main>
       </div>

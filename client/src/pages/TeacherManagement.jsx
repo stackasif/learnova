@@ -14,7 +14,10 @@ import {
 } from 'react-icons/md';
 import Sidebar from '../components/Sidebar';
 import TopBar from '../components/TopBar';
+import Pagination from '../components/Pagination';
 import { useTeachers } from '../context/teacherContext';
+
+const ITEMS_PER_PAGE = 5;
 
 /**
  * TeacherManagement Page
@@ -28,6 +31,7 @@ function TeacherManagement() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -71,11 +75,18 @@ function TeacherManagement() {
   });
 
   const hasActiveFilters = Boolean(searchQuery || selectedDepartment || selectedStatus);
+  const totalPages = Math.max(1, Math.ceil(filteredTeachers.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedTeachers = filteredTeachers.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE
+  );
 
   const handleClearFilters = () => {
     setSearchQuery('');
     setSelectedDepartment('');
     setSelectedStatus('');
+    setCurrentPage(1);
   };
 
   const dismissNotification = () => {
@@ -201,7 +212,10 @@ function TeacherManagement() {
                 <input
                   type="search"
                   value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onChange={(event) => {
+                    setSearchQuery(event.target.value);
+                    setCurrentPage(1);
+                  }}
                   placeholder="Search by teacher name, ID, or email..."
                   className="w-full pl-9 pr-3.5 py-2 rounded border border-border bg-off-white text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:bg-surface focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
                 />
@@ -212,7 +226,10 @@ function TeacherManagement() {
                   <span className="sr-only">Filter by department</span>
                   <select
                     value={selectedDepartment}
-                    onChange={(event) => setSelectedDepartment(event.target.value)}
+                    onChange={(event) => {
+                      setSelectedDepartment(event.target.value);
+                      setCurrentPage(1);
+                    }}
                     className="w-full sm:w-48 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
                   >
                     <option value="">All Departments</option>
@@ -227,7 +244,10 @@ function TeacherManagement() {
                   <span className="sr-only">Filter by status</span>
                   <select
                     value={selectedStatus}
-                    onChange={(event) => setSelectedStatus(event.target.value)}
+                    onChange={(event) => {
+                      setSelectedStatus(event.target.value);
+                      setCurrentPage(1);
+                    }}
                     className="w-full sm:w-40 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
                   >
                     <option value="">All Status</option>
@@ -303,7 +323,7 @@ function TeacherManagement() {
                       </td>
                     </tr>
                   ) : (
-                    filteredTeachers.map((teacher) => (
+                    paginatedTeachers.map((teacher) => (
                       <tr
                         key={teacher.id}
                         className="hover:bg-off-white/60 transition-colors duration-state-change ease-state-change"
@@ -371,59 +391,13 @@ function TeacherManagement() {
             </div>
 
             {/* Pagination Footer */}
-            <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md px-gutter-lg py-gutter-md border-t border-border bg-surface">
-              <p className="font-body text-body-sm text-text-secondary tabular-nums">
-                {filteredTeachers.length === 0
-                  ? `Showing 0 of ${teachers.length} teachers.`
-                  : `Showing 1–${filteredTeachers.length} of ${teachers.length} teachers.`}
-              </p>
-
-              <nav aria-label="Pagination" className="flex items-center gap-gutter-xs">
-                <button
-                  type="button"
-                  disabled
-                  className="px-3 py-1.5 rounded border border-border bg-off-white text-text-secondary font-label text-label-sm disabled:cursor-not-allowed"
-                >
-                  Previous
-                </button>
-
-                <button
-                  type="button"
-                  aria-current="page"
-                  className="w-8 h-8 rounded bg-primary text-on-primary font-label text-label-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  1
-                </button>
-                <button
-                  type="button"
-                  className="w-8 h-8 rounded border border-border bg-surface text-on-surface font-label text-label-sm tabular-nums hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  2
-                </button>
-                <button
-                  type="button"
-                  className="w-8 h-8 rounded border border-border bg-surface text-on-surface font-label text-label-sm tabular-nums hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  3
-                </button>
-                <span className="px-1.5 font-body text-body-sm text-text-secondary" aria-hidden="true">
-                  …
-                </span>
-                <button
-                  type="button"
-                  className="w-8 h-8 rounded border border-border bg-surface text-on-surface font-label text-label-sm tabular-nums hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  8
-                </button>
-
-                <button
-                  type="button"
-                  className="px-3 py-1.5 rounded border border-border bg-surface text-on-surface font-label text-label-sm hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  Next
-                </button>
-              </nav>
-            </footer>
+            <Pagination
+              currentPage={safePage}
+              totalItems={filteredTeachers.length}
+              itemsPerPage={ITEMS_PER_PAGE}
+              onPageChange={setCurrentPage}
+              itemLabel="teachers"
+            />
           </section>
         </motion.main>
       </div>

@@ -5,6 +5,8 @@ import { MdArrowBack, MdCheck } from 'react-icons/md';
 import Sidebar from '../components/Sidebar';
 import TopBar from '../components/TopBar';
 import { useStudents } from '../context/studentContext';
+import { useCourses } from '../context/courseContext';
+import { useTrainers } from '../context/trainerContext';
 
 const INITIAL_FORM = {
   fullName: '',
@@ -12,17 +14,10 @@ const INITIAL_FORM = {
   phone: '',
   dob: '',
   gender: '',
-  course: '',
+  department: '',
+  courseId: '',
   enrollmentDate: '',
   status: 'active',
-};
-
-const COURSE_VALUES = {
-  'Computer Science': 'cs',
-  'Business Administration': 'ba',
-  'Data Analytics': 'da',
-  Mathematics: 'math',
-  'Mechanical Engineering': 'me',
 };
 
 function parseDisplayDateToISO(displayDate) {
@@ -35,15 +30,20 @@ function parseDisplayDateToISO(displayDate) {
   return `${year}-${month}-${day}`;
 }
 
-function mapStudentToForm(student) {
+function mapStudentToForm(student, courses) {
   if (!student) return INITIAL_FORM;
+  const linkedCourse = student.courseId
+    ? courses.find((course) => course.id === student.courseId)
+    : null;
+
   return {
     fullName: student.name || '',
     email: student.email || '',
     phone: student.phone || '',
     dob: student.dob || '',
     gender: student.gender || '',
-    course: COURSE_VALUES[student.course] || student.course || '',
+    department: linkedCourse ? linkedCourse.department : '',
+    courseId: linkedCourse ? linkedCourse.id : '',
     enrollmentDate: student.enrollmentDate || parseDisplayDateToISO(student.date),
     status: student.status === 'Inactive' ? 'inactive' : 'active',
   };
@@ -81,8 +81,12 @@ function validateForm(values) {
     errors.gender = 'Please select a gender.';
   }
 
-  if (!values.course) {
-    errors.course = 'Please select a course.';
+  if (!values.department) {
+    errors.department = 'Please select a department.';
+  }
+
+  if (!values.courseId) {
+    errors.courseId = 'Please select a course.';
   }
 
   if (!values.enrollmentDate) {
@@ -98,26 +102,57 @@ function validateForm(values) {
 
 /**
  * AddStudent Page (Reused for both Add and Edit Student)
- * Handles creating or updating a student record with validation,
- * read-only Student ID, and localStorage persistence via StudentContext.
+ * Uses Department -> Course (courseId) cascading selection and
+ * automatically resolves the Assigned Trainer from CourseContext + TrainerContext.
  */
 function AddStudent() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { id } = useParams();
   const navigate = useNavigate();
   const { students, nextStudentId, addStudent, updateStudent } = useStudents();
+  const { courses, departments } = useCourses();
+  const { trainers } = useTrainers();
 
   const isEditMode = Boolean(id);
   const existingStudent = isEditMode ? students.find((student) => student.id === id) : null;
 
   const [formData, setFormData] = useState(() =>
-    isEditMode ? mapStudentToForm(existingStudent) : INITIAL_FORM
+    isEditMode ? mapStudentToForm(existingStudent, courses) : INITIAL_FORM
   );
   const [errors, setErrors] = useState({});
 
+  // Courses filtered by selected department
+  const departmentCourses = formData.department
+    ? courses.filter((course) => course.department === formData.department)
+    : [];
+
+  // Auto-resolved trainer from selected courseId
+  const selectedCourse = formData.courseId
+    ? courses.find((course) => course.id === formData.courseId)
+    : null;
+  const assignedTrainer =
+    selectedCourse && selectedCourse.trainerId
+      ? trainers.find((trainer) => trainer.id === selectedCourse.trainerId)
+      : null;
+
+  const assignedTrainerDisplay = !selectedCourse
+    ? 'Select a course to view trainer'
+    : assignedTrainer
+      ? assignedTrainer.name
+      : 'Not Assigned Yet';
+
   const handleChange = (event) => {
     const { name, value } = event.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+
+    if (name === 'department') {
+      setFormData((prev) => ({
+        ...prev,
+        department: value,
+        courseId: '',
+      }));
+    } else {
+      setFormData((prev) => ({ ...prev, [name]: value }));
+    }
 
     if (errors[name]) {
       setErrors((prev) => {
@@ -164,29 +199,25 @@ function AddStudent() {
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-off-white text-on-off-white">
-      {/* Left Navigation Sidebar */}
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
-      {/* Main Content Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
           title="Students"
           subtitle={
             isEditMode
               ? 'Update existing student record details.'
-              : 'Add a new student record to Learnova.'
+              : 'Add a new student enrollment to Learnova.'
           }
           onOpenSidebar={() => setSidebarOpen(true)}
         />
 
-        {/* Centered Add / Edit Student Form Content */}
         <motion.main
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.25, ease: 'easeOut' }}
           className="flex-1 p-page-margin md:p-gutter-xl flex flex-col gap-gutter-lg max-w-3xl w-full mx-auto"
         >
-          {/* Page Header with Back Link */}
           <section className="flex flex-col gap-gutter-sm">
             <div>
               <Link
@@ -204,8 +235,8 @@ function AddStudent() {
               </h1>
               <p className="font-body text-body-md text-text-secondary">
                 {isEditMode
-                  ? 'Update student details and save your changes.'
-                  : 'Enter student details to create a new student record.'}
+                  ? 'Update student details and course enrollment.'
+                  : 'Enter student details and assign an institute course.'}
               </p>
             </div>
           </section>
@@ -223,7 +254,6 @@ function AddStudent() {
               </Link>
             </div>
           ) : (
-            /* White Form Container */
             <form
               onSubmit={handleSubmit}
               className="bg-surface border border-border rounded-md shadow-sm p-gutter-lg md:p-gutter-xl flex flex-col gap-gutter-xl"
@@ -237,7 +267,6 @@ function AddStudent() {
                 </h2>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
-                  {/* Full Name */}
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">
                       Full Name
@@ -258,7 +287,6 @@ function AddStudent() {
                     )}
                   </label>
 
-                  {/* Email Address */}
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">
                       Email Address
@@ -280,7 +308,6 @@ function AddStudent() {
                     )}
                   </label>
 
-                  {/* Phone Number */}
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">
                       Phone Number
@@ -291,7 +318,7 @@ function AddStudent() {
                       value={formData.phone}
                       onChange={handleChange}
                       required
-                      placeholder="+1 (555) 000-0000"
+                      placeholder="+91 98765 00000"
                       inputMode="tel"
                       className={getFieldClass('phone')}
                     />
@@ -302,7 +329,6 @@ function AddStudent() {
                     )}
                   </label>
 
-                  {/* Date of Birth */}
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">
                       Date of Birth
@@ -322,7 +348,6 @@ function AddStudent() {
                     )}
                   </label>
 
-                  {/* Gender */}
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">
                       Gender
@@ -348,15 +373,24 @@ function AddStudent() {
                 </div>
               </fieldset>
 
-              {/* Section 2: Academic Information */}
+              {/* Section 2: Enrollment Information */}
               <fieldset className="flex flex-col pt-gutter-sm">
-                <legend className="sr-only">Academic Information</legend>
+                <legend className="sr-only">Enrollment Information</legend>
                 <h2 className="font-title text-title-md text-on-surface pb-3 mb-6 border-b border-border w-full">
-                  Academic Information
+                  Enrollment Information
                 </h2>
 
+                {isEditMode && existingStudent?.migrationStatus && (
+                  <div className="mb-5 p-3 rounded border border-muted-gold bg-off-white font-body text-body-sm text-on-surface">
+                    <span className="font-label">Review Required:</span> Original course was{' '}
+                    <span className="font-label">
+                      {existingStudent.legacyCourseName || 'Unassigned'}
+                    </span>
+                    . Please select the correct Department and Course below.
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
-                  {/* Student ID (Read-only) */}
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">
                       Student ID
@@ -370,33 +404,72 @@ function AddStudent() {
                     />
                   </label>
 
-                  {/* Course */}
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Department
+                    </span>
+                    <select
+                      name="department"
+                      value={formData.department}
+                      onChange={handleChange}
+                      required
+                      className={getFieldClass('department')}
+                    >
+                      <option value="">Select department</option>
+                      {departments.map((dept) => (
+                        <option key={dept} value={dept}>
+                          {dept}
+                        </option>
+                      ))}
+                    </select>
+                    {errors.department && (
+                      <span className="font-label text-label-sm text-error">
+                        {errors.department}
+                      </span>
+                    )}
+                  </label>
+
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">
                       Course
                     </span>
                     <select
-                      name="course"
-                      value={formData.course}
+                      name="courseId"
+                      value={formData.courseId}
                       onChange={handleChange}
                       required
-                      className={getFieldClass('course')}
+                      disabled={!formData.department}
+                      className={`${getFieldClass('courseId')} disabled:bg-off-white disabled:text-text-secondary disabled:cursor-not-allowed`}
                     >
-                      <option value="">Select course</option>
-                      <option value="cs">Computer Science</option>
-                      <option value="ba">Business Administration</option>
-                      <option value="da">Data Analytics</option>
-                      <option value="math">Mathematics</option>
-                      <option value="me">Mechanical Engineering</option>
+                      <option value="">
+                        {formData.department ? 'Select course' : 'Select a department first'}
+                      </option>
+                      {departmentCourses.map((course) => (
+                        <option key={course.id} value={course.id}>
+                          {course.name}
+                        </option>
+                      ))}
                     </select>
-                    {errors.course && (
+                    {errors.courseId && (
                       <span className="font-label text-label-sm text-error">
-                        {errors.course}
+                        {errors.courseId}
                       </span>
                     )}
                   </label>
 
-                  {/* Enrollment Date */}
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Assigned Trainer
+                    </span>
+                    <input
+                      type="text"
+                      name="assignedTrainer"
+                      value={assignedTrainerDisplay}
+                      readOnly
+                      className="w-full h-11 px-3.5 rounded border border-border bg-off-white text-text-secondary font-body text-body-sm cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    />
+                  </label>
+
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">
                       Enrollment Date
@@ -416,7 +489,6 @@ function AddStudent() {
                     )}
                   </label>
 
-                  {/* Student Status */}
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-on-surface">
                       Student Status
@@ -440,7 +512,6 @@ function AddStudent() {
                 </div>
               </fieldset>
 
-              {/* Form Actions */}
               <div className="pt-gutter-lg border-t border-border flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-gutter-md">
                 <Link
                   to="/students"

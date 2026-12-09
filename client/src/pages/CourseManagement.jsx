@@ -11,8 +11,6 @@ import {
   MdOutlineBusinessCenter,
   MdOutlineAnalytics,
   MdOutlineCalculate,
-  MdOutlineScience,
-  MdOutlineAccountBalance,
   MdOutlineEdit,
   MdOutlineDelete,
   MdClose,
@@ -20,22 +18,26 @@ import {
 } from 'react-icons/md';
 import Sidebar from '../components/Sidebar';
 import TopBar from '../components/TopBar';
+import Pagination from '../components/Pagination';
 import { useCourses } from '../context/courseContext';
+import { useStudents } from '../context/studentContext';
+import { useTrainers } from '../context/trainerContext';
+
+const ITEMS_PER_PAGE = 5;
 
 const ICON_MAP = {
   computer: MdOutlineComputer,
   business: MdOutlineBusinessCenter,
   analytics: MdOutlineAnalytics,
   calculate: MdOutlineCalculate,
-  science: MdOutlineScience,
-  balance: MdOutlineAccountBalance,
   book: MdOutlineMenuBook,
 };
 
 /**
  * CourseManagement Page
- * Displays course records from CourseContext (synced with localStorage),
- * with search, department/status filters, edit navigation, and delete confirmation.
+ * Displays the 23+ institute courses from CourseContext, resolves trainer names
+ * dynamically from TrainerContext, calculates live enrolled counts from StudentContext,
+ * and handles safe course deletion without losing student or attendance history.
  */
 function CourseManagement() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -44,15 +46,28 @@ function CourseManagement() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
 
   const location = useLocation();
   const navigate = useNavigate();
-  const { courses, deleteCourse } = useCourses();
+  const { courses, departments, deleteCourse } = useCourses();
+  const { students, markStudentsCourseRemoved } = useStudents();
+  const { trainers } = useTrainers();
 
   const successMessage = localMessage || location.state?.successMessage || '';
   const activeCount = courses.filter((course) => course.status === 'Active').length;
+
+  const getCourseEnrolledCount = (courseId) =>
+    students.filter((student) => student.courseId === courseId).length;
+
+  const getTrainerName = (trainerId) => {
+    if (!trainerId) return null;
+    const found = trainers.find((trainer) => trainer.id === trainerId);
+    return found ? found.name : null;
+  };
+
   const totalEnrolled = courses.reduce(
-    (sum, course) => sum + (Number(course.enrolledCount) || 0),
+    (sum, course) => sum + getCourseEnrolledCount(course.id),
     0
   );
 
@@ -90,11 +105,18 @@ function CourseManagement() {
   });
 
   const hasActiveFilters = Boolean(searchQuery || selectedDepartment || selectedStatus);
+  const totalPages = Math.max(1, Math.ceil(filteredCourses.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedCourses = filteredCourses.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE
+  );
 
   const handleClearFilters = () => {
     setSearchQuery('');
     setSelectedDepartment('');
     setSelectedStatus('');
+    setCurrentPage(1);
   };
 
   const dismissNotification = () => {
@@ -104,36 +126,43 @@ function CourseManagement() {
     }
   };
 
+  const enrolledInCourseToDelete = courseToDelete
+    ? getCourseEnrolledCount(courseToDelete.id)
+    : 0;
+
   const handleConfirmDelete = () => {
     if (!courseToDelete) return;
+
+    if (enrolledInCourseToDelete > 0) {
+      markStudentsCourseRemoved(courseToDelete.id, courseToDelete.name);
+    }
+
     deleteCourse(courseToDelete.id);
     setLocalMessage(
-      `Course "${courseToDelete.name}" (${courseToDelete.id}) deleted successfully.`
+      enrolledInCourseToDelete > 0
+        ? `Course "${courseToDelete.name}" (${courseToDelete.id}) deleted. ${enrolledInCourseToDelete} enrolled student(s) preserved and marked for review.`
+        : `Course "${courseToDelete.name}" (${courseToDelete.id}) deleted successfully.`
     );
     setCourseToDelete(null);
   };
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-off-white text-on-off-white">
-      {/* Left Navigation Sidebar */}
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
-      {/* Main Content Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
           title="Courses"
-          subtitle="Manage and organize all academic courses in one place."
+          subtitle="Manage and organize all training institute courses in one place."
           onOpenSidebar={() => setSidebarOpen(true)}
         />
 
-        {/* Main Course Management Content */}
         <motion.main
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.25, ease: 'easeOut' }}
           className="flex-1 p-page-margin md:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto"
         >
-          {/* Success Notification Banner */}
           {successMessage && (
             <div
               role="status"
@@ -161,7 +190,7 @@ function CourseManagement() {
                 Course Management
               </h1>
               <p className="font-body text-body-md text-text-secondary">
-                Manage and organize all academic courses in one place.
+                Manage and organize all institute courses across departments.
               </p>
             </div>
 
@@ -220,7 +249,10 @@ function CourseManagement() {
                 <input
                   type="search"
                   value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onChange={(event) => {
+                    setSearchQuery(event.target.value);
+                    setCurrentPage(1);
+                  }}
                   placeholder="Search by course name or code..."
                   className="w-full pl-9 pr-3.5 py-2 rounded border border-border bg-off-white text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:bg-surface focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
                 />
@@ -231,13 +263,18 @@ function CourseManagement() {
                   <span className="sr-only">Filter by department</span>
                   <select
                     value={selectedDepartment}
-                    onChange={(event) => setSelectedDepartment(event.target.value)}
+                    onChange={(event) => {
+                      setSelectedDepartment(event.target.value);
+                      setCurrentPage(1);
+                    }}
                     className="w-full sm:w-48 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
                   >
                     <option value="">All Departments</option>
-                    <option value="Technology">Technology</option>
-                    <option value="Management">Management</option>
-                    <option value="Science">Science</option>
+                    {departments.map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
+                      </option>
+                    ))}
                   </select>
                 </label>
 
@@ -245,7 +282,10 @@ function CourseManagement() {
                   <span className="sr-only">Filter by status</span>
                   <select
                     value={selectedStatus}
-                    onChange={(event) => setSelectedStatus(event.target.value)}
+                    onChange={(event) => {
+                      setSelectedStatus(event.target.value);
+                      setCurrentPage(1);
+                    }}
                     className="w-full sm:w-40 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
                   >
                     <option value="">All Status</option>
@@ -276,16 +316,25 @@ function CourseManagement() {
                 <thead>
                   <tr className="bg-off-white border-b border-border">
                     <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
-                      Course Name
+                      Course ID
                     </th>
                     <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
-                      Course ID / Code
+                      Course Code
+                    </th>
+                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
+                      Course Name
                     </th>
                     <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
                       Department
                     </th>
                     <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
+                      Assigned Trainer
+                    </th>
+                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
                       Duration
+                    </th>
+                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
+                      Fee
                     </th>
                     <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
                       Enrolled Students
@@ -299,9 +348,9 @@ function CourseManagement() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredCourses.length === 0 ? (
+                  {paginatedCourses.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-gutter-md py-8 text-center">
+                      <td colSpan={10} className="px-gutter-md py-8 text-center">
                         <div className="flex flex-col items-center gap-gutter-sm">
                           <p className="font-body text-body-sm text-text-secondary">
                             {hasActiveFilters
@@ -321,13 +370,22 @@ function CourseManagement() {
                       </td>
                     </tr>
                   ) : (
-                    filteredCourses.map((course) => {
+                    paginatedCourses.map((course) => {
                       const CourseIcon = ICON_MAP[course.iconKey] || MdOutlineMenuBook;
+                      const liveEnrolled = getCourseEnrolledCount(course.id);
+                      const trainerName = getTrainerName(course.trainerId);
+
                       return (
                         <tr
                           key={course.id}
                           className="hover:bg-off-white/60 transition-colors duration-state-change ease-state-change"
                         >
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums whitespace-nowrap">
+                            {course.id}
+                          </td>
+                          <td className="px-gutter-md py-3.5 font-label text-label-sm text-on-surface tabular-nums whitespace-nowrap">
+                            {course.code}
+                          </td>
                           <td className="px-gutter-md py-3.5">
                             <div className="flex items-center gap-gutter-sm">
                               <span
@@ -336,27 +394,33 @@ function CourseManagement() {
                               >
                                 <CourseIcon className="text-muted-gold text-[18px]" />
                               </span>
-                              <div className="flex flex-col">
-                                <span className="font-label text-label-md text-on-surface">
-                                  {course.name}
-                                </span>
-                                <span className="font-body text-label-sm text-text-secondary">
-                                  {course.assignedTeacher}
-                                </span>
-                              </div>
+                              <span className="font-label text-label-md text-on-surface">
+                                {course.name}
+                              </span>
                             </div>
                           </td>
-                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
-                            {course.id} ({course.code})
-                          </td>
-                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-on-surface">
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-on-surface whitespace-nowrap">
                             {course.department}
                           </td>
-                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
+                          <td className="px-gutter-md py-3.5 whitespace-nowrap">
+                            {trainerName ? (
+                              <span className="font-body text-body-sm text-on-surface">
+                                {trainerName}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-off-white border border-muted-gold font-label text-label-sm text-on-surface">
+                                Not Assigned Yet
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums whitespace-nowrap">
                             {course.duration}
                           </td>
-                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-on-surface tabular-nums">
-                            {course.enrolledCount} students
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-on-surface tabular-nums whitespace-nowrap">
+                            ₹{Number(course.fee || 0).toLocaleString('en-IN')}
+                          </td>
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-on-surface tabular-nums whitespace-nowrap">
+                            {liveEnrolled} {liveEnrolled === 1 ? 'student' : 'students'}
                           </td>
                           <td className="px-gutter-md py-3.5">
                             <span
@@ -396,62 +460,18 @@ function CourseManagement() {
               </table>
             </div>
 
-            {/* Pagination Footer */}
-            <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md px-gutter-lg py-gutter-md border-t border-border bg-surface">
-              <p className="font-body text-body-sm text-text-secondary tabular-nums">
-                {filteredCourses.length === 0
-                  ? `Showing 0 of ${courses.length} courses.`
-                  : `Showing 1–${filteredCourses.length} of ${courses.length} courses.`}
-              </p>
-
-              <nav aria-label="Pagination" className="flex items-center gap-gutter-xs">
-                <button
-                  type="button"
-                  disabled
-                  className="px-3 py-1.5 rounded border border-border bg-off-white text-text-secondary font-label text-label-sm disabled:cursor-not-allowed"
-                >
-                  Previous
-                </button>
-
-                <button
-                  type="button"
-                  aria-current="page"
-                  className="w-8 h-8 rounded bg-primary text-on-primary font-label text-label-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  1
-                </button>
-                <button
-                  type="button"
-                  className="w-8 h-8 rounded border border-border bg-surface text-on-surface font-label text-label-sm tabular-nums hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  2
-                </button>
-                <button
-                  type="button"
-                  className="w-8 h-8 rounded border border-border bg-surface text-on-surface font-label text-label-sm tabular-nums hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  3
-                </button>
-                <button
-                  type="button"
-                  className="w-8 h-8 rounded border border-border bg-surface text-on-surface font-label text-label-sm tabular-nums hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  4
-                </button>
-
-                <button
-                  type="button"
-                  className="px-3 py-1.5 rounded border border-border bg-surface text-on-surface font-label text-label-sm hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  Next
-                </button>
-              </nav>
-            </footer>
+            <Pagination
+              currentPage={safePage}
+              totalItems={filteredCourses.length}
+              itemsPerPage={ITEMS_PER_PAGE}
+              onPageChange={setCurrentPage}
+              itemLabel="courses"
+            />
           </section>
         </motion.main>
       </div>
 
-      {/* Delete Confirmation Dialog */}
+      {/* Safe Course Deletion Confirmation Dialog */}
       {courseToDelete && (
         <div
           role="dialog"
@@ -476,8 +496,18 @@ function CourseManagement() {
                   Delete Course?
                 </h2>
                 <p className="font-body text-body-sm text-text-secondary">
-                  Are you sure you want to delete this course? This action cannot be undone.
+                  Are you sure you want to delete{' '}
+                  <span className="font-label text-on-surface">{courseToDelete.name}</span>?
                 </p>
+                {enrolledInCourseToDelete > 0 && (
+                  <p className="font-body text-body-sm text-on-surface bg-off-white border border-muted-gold rounded p-2.5 mt-1">
+                    <strong>{enrolledInCourseToDelete}</strong>{' '}
+                    {enrolledInCourseToDelete === 1 ? 'student is' : 'students are'} currently
+                    enrolled in this course. Their student records and attendance history will{' '}
+                    <strong>not</strong> be deleted — they will be preserved and marked as{' '}
+                    <strong>Course Removed</strong> for review.
+                  </p>
+                )}
               </div>
             </div>
 

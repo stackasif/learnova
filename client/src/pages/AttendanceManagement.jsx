@@ -13,8 +13,13 @@ import {
 } from 'react-icons/md';
 import Sidebar from '../components/Sidebar';
 import TopBar from '../components/TopBar';
+import Pagination from '../components/Pagination';
 import { useAttendance } from '../context/attendanceContext';
 import { useStudents } from '../context/studentContext';
+import { useCourses } from '../context/courseContext';
+import { useTrainers } from '../context/trainerContext';
+
+const ITEMS_PER_PAGE = 5;
 
 const STATUS_BADGE_CLASSES = {
   Present: 'bg-success-surface text-on-success-surface',
@@ -35,8 +40,9 @@ function formatDisplayDate(isoDate) {
 
 /**
  * AttendanceManagement Page
- * Allows marking daily attendance for students from StudentContext,
- * editing existing records, filtering, and viewing dynamic summary counts.
+ * Captures immutable historical snapshots (student, course, department, trainer)
+ * when marking attendance, prevents duplicate studentId+date records, and supports
+ * Department, Course, Trainer, Status, Date, and Search filters.
  */
 function AttendanceManagement() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -48,14 +54,42 @@ function AttendanceManagement() {
 
   // Table filter states
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCourse, setSelectedCourse] = useState('');
+  const [selectedDepartment, setSelectedDepartment] = useState('');
+  const [selectedCourseId, setSelectedCourseId] = useState('');
+  const [selectedTrainerId, setSelectedTrainerId] = useState('');
   const [selectedDate, setSelectedDate] = useState('2026-12-07');
   const [selectedStatus, setSelectedStatus] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
 
   const { attendanceRecords, markAttendanceForDate, updateAttendanceStatus } = useAttendance();
   const { students } = useStudents();
+  const { courses, departments } = useCourses();
+  const { trainers } = useTrainers();
 
-  // Summary cards calculated dynamically from AttendanceContext for the active date (or all records if date cleared)
+  // Resolve current enrollment snapshot for a student when marking attendance
+  const getStudentSnapshot = (student) => {
+    const course = student.courseId
+      ? courses.find((c) => c.id === student.courseId) || null
+      : null;
+    const trainer =
+      course && course.trainerId
+        ? trainers.find((t) => t.id === course.trainerId) || null
+        : null;
+
+    return {
+      courseId: course ? course.id : null,
+      courseName: course ? course.name : student.legacyCourseName || 'Unassigned',
+      department: course ? course.department : 'Unassigned',
+      trainerId: trainer ? trainer.id : null,
+      trainerName: !course
+        ? 'Not Assigned Yet'
+        : trainer
+          ? trainer.name
+          : 'Not Assigned Yet',
+    };
+  };
+
+  // Summary cards calculated dynamically from AttendanceContext for the active date (or all records)
   const summarySource = selectedDate
     ? attendanceRecords.filter((record) => record.date === selectedDate)
     : attendanceRecords;
@@ -95,6 +129,10 @@ function AttendanceManagement() {
     },
   ];
 
+  const filterCourseOptions = selectedDepartment
+    ? courses.filter((course) => course.department === selectedDepartment)
+    : courses;
+
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredRecords = attendanceRecords.filter((record) => {
     const matchesSearch =
@@ -102,25 +140,52 @@ function AttendanceManagement() {
       record.studentName.toLowerCase().includes(normalizedQuery) ||
       record.studentId.toLowerCase().includes(normalizedQuery);
 
-    const matchesCourse = !selectedCourse || record.course === selectedCourse;
+    const matchesDepartment =
+      !selectedDepartment || record.department === selectedDepartment;
+    const matchesCourse = !selectedCourseId || record.courseId === selectedCourseId;
+    const matchesTrainer =
+      !selectedTrainerId ||
+      (selectedTrainerId === 'unassigned'
+        ? !record.trainerId
+        : record.trainerId === selectedTrainerId);
     const matchesDate = !selectedDate || record.date === selectedDate;
     const matchesStatus = !selectedStatus || record.status === selectedStatus;
 
-    return matchesSearch && matchesCourse && matchesDate && matchesStatus;
+    return (
+      matchesSearch &&
+      matchesDepartment &&
+      matchesCourse &&
+      matchesTrainer &&
+      matchesDate &&
+      matchesStatus
+    );
   });
 
   const hasActiveFilters = Boolean(
-    searchQuery || selectedCourse || selectedDate || selectedStatus
+    searchQuery ||
+      selectedDepartment ||
+      selectedCourseId ||
+      selectedTrainerId ||
+      selectedDate ||
+      selectedStatus
+  );
+  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRecords = filteredRecords.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE
   );
 
   const handleClearFilters = () => {
     setSearchQuery('');
-    setSelectedCourse('');
+    setSelectedDepartment('');
+    setSelectedCourseId('');
+    setSelectedTrainerId('');
     setSelectedDate('');
     setSelectedStatus('');
+    setCurrentPage(1);
   };
 
-  // Build initial draft map for the chosen markDate
   const openMarkAttendance = () => {
     const initialDraft = {};
     for (const student of students) {
@@ -149,17 +214,25 @@ function AttendanceManagement() {
     event.preventDefault();
     if (!markDate || students.length === 0) return;
 
-    const entries = students.map((student) => ({
-      studentId: student.id,
-      studentName: student.name,
-      course: student.course,
-      status: draftStatuses[student.id] || 'Present',
-      initials: student.initials,
-      avatarStyle: student.avatarStyle,
-    }));
+    const entries = students.map((student) => {
+      const snapshot = getStudentSnapshot(student);
+      return {
+        studentId: student.id,
+        studentName: student.name,
+        courseId: snapshot.courseId,
+        courseName: snapshot.courseName,
+        department: snapshot.department,
+        trainerId: snapshot.trainerId,
+        trainerName: snapshot.trainerName,
+        status: draftStatuses[student.id] || 'Present',
+        initials: student.initials,
+        avatarStyle: student.avatarStyle,
+      };
+    });
 
     markAttendanceForDate(markDate, entries);
     setSelectedDate(markDate);
+    setCurrentPage(1);
     setShowMarkPanel(false);
     setSuccessMessage(
       `Attendance saved for ${entries.length} students on ${formatDisplayDate(markDate)}.`
@@ -168,25 +241,21 @@ function AttendanceManagement() {
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-off-white text-on-off-white">
-      {/* Left Navigation Sidebar */}
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
-      {/* Main Content Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
           title="Attendance"
-          subtitle="Track and manage daily student attendance."
+          subtitle="Track and manage daily student attendance across courses and trainers."
           onOpenSidebar={() => setSidebarOpen(true)}
         />
 
-        {/* Main Attendance Management Content */}
         <motion.main
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.25, ease: 'easeOut' }}
           className="flex-1 p-page-margin md:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto"
         >
-          {/* Success Notification Banner */}
           {successMessage && (
             <div
               role="status"
@@ -214,7 +283,7 @@ function AttendanceManagement() {
                 Attendance Management
               </h1>
               <p className="font-body text-body-md text-text-secondary">
-                Track and manage daily student attendance.
+                Track daily attendance with preserved course and trainer history.
               </p>
             </div>
 
@@ -259,7 +328,7 @@ function AttendanceManagement() {
             })}
           </section>
 
-          {/* Mark Attendance Form Card (Opened via Mark Attendance button) */}
+          {/* Mark Attendance Form Card */}
           {showMarkPanel && (
             <form
               onSubmit={handleSaveAttendance}
@@ -271,7 +340,7 @@ function AttendanceManagement() {
                     Mark Daily Attendance
                   </h2>
                   <p className="font-body text-body-sm text-text-secondary">
-                    Select a date and mark Present, Absent, or Late for each student.
+                    Select a date and mark Present, Absent, or Late for each enrolled student.
                   </p>
                 </div>
 
@@ -303,7 +372,13 @@ function AttendanceManagement() {
                           Student ID
                         </th>
                         <th scope="col" className="px-gutter-md py-2.5 font-label text-label-sm text-text-secondary">
+                          Department
+                        </th>
+                        <th scope="col" className="px-gutter-md py-2.5 font-label text-label-sm text-text-secondary">
                           Course
+                        </th>
+                        <th scope="col" className="px-gutter-md py-2.5 font-label text-label-sm text-text-secondary">
+                          Assigned Trainer
                         </th>
                         <th scope="col" className="px-gutter-md py-2.5 font-label text-label-sm text-text-secondary text-right">
                           Attendance Status
@@ -311,36 +386,45 @@ function AttendanceManagement() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {students.map((student) => (
-                        <tr key={student.id}>
-                          <td className="px-gutter-md py-3 font-label text-label-md text-on-surface">
-                            {student.name}
-                          </td>
-                          <td className="px-gutter-md py-3 font-body text-body-sm text-text-secondary tabular-nums">
-                            {student.id}
-                          </td>
-                          <td className="px-gutter-md py-3 font-body text-body-sm text-on-surface">
-                            {student.course}
-                          </td>
-                          <td className="px-gutter-md py-3 text-right">
-                            <select
-                              aria-label={`Attendance status for ${student.name}`}
-                              value={draftStatuses[student.id] || 'Present'}
-                              onChange={(event) =>
-                                setDraftStatuses((prev) => ({
-                                  ...prev,
-                                  [student.id]: event.target.value,
-                                }))
-                              }
-                              className="px-3 py-1.5 rounded border border-border bg-surface text-on-surface font-body text-body-sm focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                            >
-                              <option value="Present">Present</option>
-                              <option value="Absent">Absent</option>
-                              <option value="Late">Late</option>
-                            </select>
-                          </td>
-                        </tr>
-                      ))}
+                      {students.map((student) => {
+                        const snapshot = getStudentSnapshot(student);
+                        return (
+                          <tr key={student.id}>
+                            <td className="px-gutter-md py-3 font-label text-label-md text-on-surface whitespace-nowrap">
+                              {student.name}
+                            </td>
+                            <td className="px-gutter-md py-3 font-body text-body-sm text-text-secondary tabular-nums whitespace-nowrap">
+                              {student.id}
+                            </td>
+                            <td className="px-gutter-md py-3 font-body text-body-sm text-on-surface whitespace-nowrap">
+                              {snapshot.department}
+                            </td>
+                            <td className="px-gutter-md py-3 font-body text-body-sm text-on-surface">
+                              {snapshot.courseName}
+                            </td>
+                            <td className="px-gutter-md py-3 font-body text-body-sm text-text-secondary whitespace-nowrap">
+                              {snapshot.trainerName}
+                            </td>
+                            <td className="px-gutter-md py-3 text-right">
+                              <select
+                                aria-label={`Attendance status for ${student.name}`}
+                                value={draftStatuses[student.id] || 'Present'}
+                                onChange={(event) =>
+                                  setDraftStatuses((prev) => ({
+                                    ...prev,
+                                    [student.id]: event.target.value,
+                                  }))
+                                }
+                                className="px-3 py-1.5 rounded border border-border bg-surface text-on-surface font-body text-body-sm focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
+                              >
+                                <option value="Present">Present</option>
+                                <option value="Absent">Absent</option>
+                                <option value="Late">Late</option>
+                              </select>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -371,71 +455,125 @@ function AttendanceManagement() {
             aria-label="Search and filter attendance"
             className="bg-surface border border-border rounded-md shadow-sm p-gutter-md"
           >
-            <div className="flex flex-col lg:flex-row lg:items-center gap-gutter-md">
-              <label className="relative flex items-center flex-1">
-                <span className="sr-only">Search by student name or ID</span>
-                <MdSearch
-                  aria-hidden="true"
-                  className="text-text-muted absolute left-3 pointer-events-none text-[18px]"
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Search by student name or ID..."
-                  className="w-full pl-9 pr-3.5 py-2 rounded border border-border bg-off-white text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:bg-surface focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                />
-              </label>
-
-              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-gutter-md shrink-0">
-                <label className="flex items-center">
-                  <span className="sr-only">Filter by course</span>
-                  <select
-                    value={selectedCourse}
-                    onChange={(event) => setSelectedCourse(event.target.value)}
-                    className="w-full sm:w-44 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                  >
-                    <option value="">All Courses</option>
-                    <option value="Computer Science">Computer Science</option>
-                    <option value="Business Administration">Business Administration</option>
-                    <option value="Data Analytics">Data Analytics</option>
-                    <option value="Mathematics">Mathematics</option>
-                    <option value="Mechanical Engineering">Mechanical Engineering</option>
-                  </select>
-                </label>
-
-                <label className="flex items-center">
-                  <span className="sr-only">Filter by status</span>
-                  <select
-                    value={selectedStatus}
-                    onChange={(event) => setSelectedStatus(event.target.value)}
-                    className="w-full sm:w-36 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
-                  >
-                    <option value="">All Status</option>
-                    <option value="Present">Present</option>
-                    <option value="Absent">Absent</option>
-                    <option value="Late">Late</option>
-                  </select>
-                </label>
-
-                <label className="flex items-center">
-                  <span className="sr-only">Filter by attendance date</span>
+            <div className="flex flex-col gap-gutter-md">
+              <div className="flex flex-col lg:flex-row lg:items-center gap-gutter-md">
+                <label className="relative flex items-center flex-1">
+                  <span className="sr-only">Search by student name or ID</span>
+                  <MdSearch
+                    aria-hidden="true"
+                    className="text-text-muted absolute left-3 pointer-events-none text-[18px]"
+                  />
                   <input
-                    type="date"
-                    value={selectedDate}
-                    onChange={(event) => setSelectedDate(event.target.value)}
-                    className="w-full sm:w-40 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
+                    type="search"
+                    value={searchQuery}
+                    onChange={(event) => {
+                      setSearchQuery(event.target.value);
+                      setCurrentPage(1);
+                    }}
+                    placeholder="Search by student name or ID..."
+                    className="w-full pl-9 pr-3.5 py-2 rounded border border-border bg-off-white text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:bg-surface focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
                   />
                 </label>
 
-                <button
-                  type="button"
-                  onClick={handleClearFilters}
-                  disabled={!hasActiveFilters}
-                  className="px-3.5 py-2 rounded border border-border bg-surface text-on-surface font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-subtle disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  Clear Filters
-                </button>
+                <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-gutter-sm shrink-0">
+                  <label className="flex items-center">
+                    <span className="sr-only">Filter by department</span>
+                    <select
+                      value={selectedDepartment}
+                      onChange={(event) => {
+                        setSelectedDepartment(event.target.value);
+                        setSelectedCourseId('');
+                        setCurrentPage(1);
+                      }}
+                      className="w-full sm:w-44 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
+                    >
+                      <option value="">All Departments</option>
+                      {departments.map((dept) => (
+                        <option key={dept} value={dept}>
+                          {dept}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex items-center">
+                    <span className="sr-only">Filter by course</span>
+                    <select
+                      value={selectedCourseId}
+                      onChange={(event) => {
+                        setSelectedCourseId(event.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="w-full sm:w-44 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
+                    >
+                      <option value="">All Courses</option>
+                      {filterCourseOptions.map((course) => (
+                        <option key={course.id} value={course.id}>
+                          {course.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex items-center">
+                    <span className="sr-only">Filter by trainer</span>
+                    <select
+                      value={selectedTrainerId}
+                      onChange={(event) => {
+                        setSelectedTrainerId(event.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="w-full sm:w-44 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
+                    >
+                      <option value="">All Trainers</option>
+                      {trainers.map((trainer) => (
+                        <option key={trainer.id} value={trainer.id}>
+                          {trainer.name}
+                        </option>
+                      ))}
+                      <option value="unassigned">Not Assigned Yet</option>
+                    </select>
+                  </label>
+
+                  <label className="flex items-center">
+                    <span className="sr-only">Filter by status</span>
+                    <select
+                      value={selectedStatus}
+                      onChange={(event) => {
+                        setSelectedStatus(event.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="w-full sm:w-32 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
+                    >
+                      <option value="">All Status</option>
+                      <option value="Present">Present</option>
+                      <option value="Absent">Absent</option>
+                      <option value="Late">Late</option>
+                    </select>
+                  </label>
+
+                  <label className="flex items-center">
+                    <span className="sr-only">Filter by attendance date</span>
+                    <input
+                      type="date"
+                      value={selectedDate}
+                      onChange={(event) => {
+                        setSelectedDate(event.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="w-full sm:w-40 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={handleClearFilters}
+                    disabled={!hasActiveFilters}
+                    className="px-3.5 py-2 rounded border border-border bg-surface text-on-surface font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-subtle disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    Clear Filters
+                  </button>
+                </div>
               </div>
             </div>
           </section>
@@ -456,7 +594,13 @@ function AttendanceManagement() {
                       Student ID
                     </th>
                     <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
+                      Department
+                    </th>
+                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
                       Course
+                    </th>
+                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
+                      Assigned Trainer
                     </th>
                     <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-text-secondary">
                       Date
@@ -470,9 +614,9 @@ function AttendanceManagement() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredRecords.length === 0 ? (
+                  {paginatedRecords.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-gutter-md py-8 text-center">
+                      <td colSpan={8} className="px-gutter-md py-8 text-center">
                         <div className="flex flex-col items-center gap-gutter-sm">
                           <p className="font-body text-body-sm text-text-secondary">
                             No attendance records found for the selected filters.
@@ -490,7 +634,7 @@ function AttendanceManagement() {
                       </td>
                     </tr>
                   ) : (
-                    filteredRecords.map((record) => {
+                    paginatedRecords.map((record) => {
                       const rowKey = `${record.studentId}-${record.date}`;
                       const isEditing = editingKey === rowKey;
 
@@ -507,18 +651,24 @@ function AttendanceManagement() {
                               >
                                 {record.initials}
                               </span>
-                              <span className="font-label text-label-md text-on-surface">
+                              <span className="font-label text-label-md text-on-surface whitespace-nowrap">
                                 {record.studentName}
                               </span>
                             </div>
                           </td>
-                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums whitespace-nowrap">
                             {record.studentId}
                           </td>
-                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-on-surface">
-                            {record.course}
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-on-surface whitespace-nowrap">
+                            {record.department || 'Unassigned'}
                           </td>
-                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-on-surface">
+                            {record.courseName || record.course || 'Unassigned'}
+                          </td>
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary whitespace-nowrap">
+                            {record.trainerName || 'Not Assigned Yet'}
+                          </td>
+                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-text-secondary tabular-nums whitespace-nowrap">
                             {formatDisplayDate(record.date)}
                           </td>
                           <td className="px-gutter-md py-3.5">
@@ -571,40 +721,13 @@ function AttendanceManagement() {
               </table>
             </div>
 
-            {/* Pagination Footer */}
-            <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md px-gutter-lg py-gutter-md border-t border-border bg-surface">
-              <p className="font-body text-body-sm text-text-secondary tabular-nums">
-                {filteredRecords.length === 0
-                  ? `Showing 0 of ${attendanceRecords.length} records.`
-                  : `Showing 1–${filteredRecords.length} of ${attendanceRecords.length} records.`}
-              </p>
-
-              <nav aria-label="Pagination" className="flex items-center gap-gutter-xs">
-                <button
-                  type="button"
-                  disabled
-                  className="px-3 py-1.5 rounded border border-border bg-off-white text-text-secondary font-label text-label-sm disabled:cursor-not-allowed"
-                >
-                  Previous
-                </button>
-
-                <button
-                  type="button"
-                  aria-current="page"
-                  className="w-8 h-8 rounded bg-primary text-on-primary font-label text-label-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  1
-                </button>
-
-                <button
-                  type="button"
-                  disabled
-                  className="px-3 py-1.5 rounded border border-border bg-off-white text-text-secondary font-label text-label-sm disabled:cursor-not-allowed"
-                >
-                  Next
-                </button>
-              </nav>
-            </footer>
+            <Pagination
+              currentPage={safePage}
+              totalItems={filteredRecords.length}
+              itemsPerPage={ITEMS_PER_PAGE}
+              onPageChange={setCurrentPage}
+              itemLabel="records"
+            />
           </section>
         </motion.main>
       </div>

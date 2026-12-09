@@ -14,7 +14,7 @@ import learnovaIcon from '../assets/learnova-icon.png';
 const NAV_ITEMS = [
   { label: 'Overview', href: '/dashboard', icon: MdOutlineDashboard, isRoute: true },
   { label: 'Students', href: '/students', icon: MdOutlineSchool, isRoute: true },
-  { label: 'Teachers', href: '/teachers', icon: MdOutlinePerson, isRoute: true },
+  { label: 'Trainers', href: '/trainers', icon: MdOutlinePerson, isRoute: true },
   { label: 'Courses', href: '/courses', icon: MdOutlineMenuBook, isRoute: true },
   { label: 'Attendance', href: '/attendance', icon: MdOutlineEventAvailable, isRoute: true },
 ];
@@ -121,14 +121,24 @@ function Sidebar({ isOpen, onClose }) {
 
         {/* Bottom Utility Navigation */}
         <div className="flex flex-col gap-gutter-xs pt-gutter-md border-t border-primary-hover">
-          <a
-            href="#settings"
+          <Link
+            to="/settings"
             onClick={onClose}
-            className="flex items-center gap-3 px-3 py-2 rounded text-text-on-dark-muted font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-primary-hover hover:text-on-dark-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            aria-current={location.pathname === '/settings' ? 'page' : undefined}
+            className={`flex items-center gap-3 px-3 py-2 rounded font-label text-label-md transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+              location.pathname === '/settings'
+                ? 'bg-primary-hover text-on-dark-navy border-l-2 border-muted-gold'
+                : 'text-text-on-dark-muted hover:bg-primary-hover hover:text-on-dark-navy'
+            }`}
           >
-            <MdOutlineSettings className="text-[18px]" aria-hidden="true" />
+            <MdOutlineSettings
+              className={`text-[18px] ${
+                location.pathname === '/settings' ? 'text-muted-gold' : ''
+              }`}
+              aria-hidden="true"
+            />
             <span>Settings</span>
-          </a>
+          </Link>
 
           <Link
             to="/login"

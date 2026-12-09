@@ -1,14 +1,19 @@
-import { createContext, useContext } from 'react';
+import { TrainerContext, useTrainers } from './trainerContext';
 
-export const TeacherContext = createContext(null);
+// Compatibility bridge for existing Teacher consumers until Step 5 updates Dashboard.
+export const TeacherContext = TrainerContext;
 
 /**
- * Custom hook to access teacher records and actions from TeacherContext.
+ * Compatibility hook that maps TrainerContext fields to legacy Teacher names.
  */
 export function useTeachers() {
-  const context = useContext(TeacherContext);
-  if (!context) {
-    throw new Error('useTeachers must be used inside a TeacherProvider');
-  }
-  return context;
+  const ctx = useTrainers();
+  return {
+    ...ctx,
+    teachers: ctx.trainers,
+    nextTeacherId: ctx.nextTrainerId,
+    addTeacher: ctx.addTrainer,
+    updateTeacher: ctx.updateTrainer,
+    deleteTeacher: ctx.deleteTrainer,
+  };
 }
