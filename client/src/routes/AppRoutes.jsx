@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import HomePage from '../pages/home/HomePage';
 import AdminLogin from '../pages/auth/AdminLogin';
 import AdminDashboard from '../pages/dashboard/AdminDashboard';
 import StudentManagement from '../pages/students/StudentManagement';
@@ -10,39 +11,130 @@ import AddCourse from '../pages/courses/AddCourse';
 import AttendanceManagement from '../pages/attendance/AttendanceManagement';
 import Settings from '../pages/settings/Settings';
 
+// Wrapper to allow admin pages only after logging in via Admin Login
+function ProtectedAdminRoute({ children }) {
+  const isLoggedIn = sessionStorage.getItem('learnova_admin_logged_in') === 'true';
+  if (!isLoggedIn) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+}
+
 // All application routes grouped by module
 export default function AppRoutes() {
   return (
     <Routes>
-      {/* Auth Routes */}
-      <Route path="/" element={<AdminLogin />} />
+      {/* Public Home Page (Default Entry Point) */}
+      <Route path="/" element={<HomePage />} />
+
+      {/* Admin Login Route */}
       <Route path="/login" element={<AdminLogin />} />
 
-      {/* Dashboard Route */}
-      <Route path="/dashboard" element={<AdminDashboard />} />
+      {/* Protected Admin Dashboard & Management Routes */}
+      <Route
+        path="/dashboard"
+        element={
+          <ProtectedAdminRoute>
+            <AdminDashboard />
+          </ProtectedAdminRoute>
+        }
+      />
 
-      {/* Student Management Routes */}
-      <Route path="/students" element={<StudentManagement />} />
-      <Route path="/students/add" element={<AddStudent key="add-student" />} />
-      <Route path="/students/edit/:id" element={<AddStudent key="edit-student" />} />
+      <Route
+        path="/students"
+        element={
+          <ProtectedAdminRoute>
+            <StudentManagement />
+          </ProtectedAdminRoute>
+        }
+      />
+      <Route
+        path="/students/add"
+        element={
+          <ProtectedAdminRoute>
+            <AddStudent key="add-student" />
+          </ProtectedAdminRoute>
+        }
+      />
+      <Route
+        path="/students/edit/:id"
+        element={
+          <ProtectedAdminRoute>
+            <AddStudent key="edit-student" />
+          </ProtectedAdminRoute>
+        }
+      />
 
-      {/* Trainer Management Routes */}
-      <Route path="/trainers" element={<TrainerManagement />} />
-      <Route path="/trainers/add" element={<AddTrainer key="add-trainer" />} />
-      <Route path="/trainers/edit/:id" element={<AddTrainer key="edit-trainer" />} />
+      <Route
+        path="/trainers"
+        element={
+          <ProtectedAdminRoute>
+            <TrainerManagement />
+          </ProtectedAdminRoute>
+        }
+      />
+      <Route
+        path="/trainers/add"
+        element={
+          <ProtectedAdminRoute>
+            <AddTrainer key="add-trainer" />
+          </ProtectedAdminRoute>
+        }
+      />
+      <Route
+        path="/trainers/edit/:id"
+        element={
+          <ProtectedAdminRoute>
+            <AddTrainer key="edit-trainer" />
+          </ProtectedAdminRoute>
+        }
+      />
 
       {/* Redirect old /teachers links to /trainers */}
       <Route path="/teachers" element={<Navigate to="/trainers" replace />} />
       <Route path="/teachers/*" element={<Navigate to="/trainers" replace />} />
 
-      {/* Course Management Routes */}
-      <Route path="/courses" element={<CourseManagement />} />
-      <Route path="/courses/add" element={<AddCourse key="add-course" />} />
-      <Route path="/courses/edit/:id" element={<AddCourse key="edit-course" />} />
+      <Route
+        path="/courses"
+        element={
+          <ProtectedAdminRoute>
+            <CourseManagement />
+          </ProtectedAdminRoute>
+        }
+      />
+      <Route
+        path="/courses/add"
+        element={
+          <ProtectedAdminRoute>
+            <AddCourse key="add-course" />
+          </ProtectedAdminRoute>
+        }
+      />
+      <Route
+        path="/courses/edit/:id"
+        element={
+          <ProtectedAdminRoute>
+            <AddCourse key="edit-course" />
+          </ProtectedAdminRoute>
+        }
+      />
 
-      {/* Attendance & Settings Routes */}
-      <Route path="/attendance" element={<AttendanceManagement />} />
-      <Route path="/settings" element={<Settings />} />
+      <Route
+        path="/attendance"
+        element={
+          <ProtectedAdminRoute>
+            <AttendanceManagement />
+          </ProtectedAdminRoute>
+        }
+      />
+      <Route
+        path="/settings"
+        element={
+          <ProtectedAdminRoute>
+            <Settings />
+          </ProtectedAdminRoute>
+        }
+      />
     </Routes>
   );
 }

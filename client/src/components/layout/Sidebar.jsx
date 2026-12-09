@@ -141,8 +141,11 @@ function Sidebar({ isOpen, onClose }) {
           </Link>
 
           <Link
-            to="/login"
-            onClick={onClose}
+            to="/"
+            onClick={() => {
+              sessionStorage.removeItem('learnova_admin_logged_in');
+              if (onClose) onClose();
+            }}
             className="flex items-center gap-3 px-3 py-2 rounded text-text-on-dark-muted font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-primary-hover hover:text-on-dark-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <MdOutlineLogout className="text-[18px]" aria-hidden="true" />

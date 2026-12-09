@@ -1,3 +1,46 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Subtle falling code animation for the Home Page hero background */
+@keyframes code-fall {
+  0% {
+    transform: translateY(-20%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.16;
+  }
+  85% {
+    opacity: 0.16;
+  }
+  100% {
+    transform: translateY(115%);
+    opacity: 0;
+  }
+}
+
+.code-rain-word {
+  animation: code-fall 16s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .code-rain-word {
+    animation: none;
+    opacity: 0.1;
+  }
+}
+
+/* Hide horizontal scrollbar on course category tabs */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   MdOutlineMail,
@@ -16,10 +17,13 @@ import learnovaIcon from '../../assets/learnova-icon.png';
 function AdminLogin() {
   // State to toggle password visibility between hidden (dots) and plain text
   const [showPassword, setShowPassword] = useState(false);
+  const navigate = useNavigate();
 
-  // Form submit handler (UI only for Phase 1; authentication will be added in Phase 5)
+  // Dummy login handler: accepts any credentials and navigates to Admin Dashboard
   const handleSubmit = (event) => {
     event.preventDefault();
+    sessionStorage.setItem('learnova_admin_logged_in', 'true');
+    navigate('/dashboard');
   };
 
   return (
@@ -384,7 +388,13 @@ function AdminLogin() {
           </form>
 
           {/* Footer Text */}
-          <footer className="pt-gutter-md border-t border-border text-center">
+          <footer className="pt-gutter-md border-t border-border flex flex-col items-center gap-2 text-center">
+            <Link
+              to="/"
+              className="font-label text-label-sm text-primary hover:text-muted-gold transition-colors"
+            >
+              &larr; Back to Home
+            </Link>
             <p className="font-body text-body-sm text-text-secondary">
               Learnova – Student Management System
             </p>
