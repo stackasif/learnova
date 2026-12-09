@@ -9,7 +9,7 @@ import {
   MdOutlineLogout,
   MdClose,
 } from 'react-icons/md';
-import learnovaIcon from '../assets/learnova-icon.png';
+import learnovaIcon from '../../assets/learnova-icon.png';
 
 const NAV_ITEMS = [
   { label: 'Overview', href: '/dashboard', icon: MdOutlineDashboard, isRoute: true },

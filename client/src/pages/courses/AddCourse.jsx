@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { MdArrowBack, MdCheck } from 'react-icons/md';
-import Sidebar from '../components/Sidebar';
-import TopBar from '../components/TopBar';
-import { useCourses } from '../context/courseContext';
-import { useTrainers } from '../context/trainerContext';
+import Sidebar from '../../components/layout/Sidebar';
+import TopBar from '../../components/layout/TopBar';
+import { useCourses } from '../../context/courseContext';
+import { useTrainers } from '../../context/trainerContext';
 
-const INITIAL_FORM = {
+// Default empty values for a new course
+const EMPTY_COURSE_FORM = {
   courseName: '',
   courseCode: '',
   department: '',
@@ -18,33 +19,48 @@ const INITIAL_FORM = {
   description: '',
 };
 
-function mapCourseToForm(course) {
-  if (!course) return INITIAL_FORM;
+// Fill the form with existing course details when editing
+function createFormValues(course) {
+  if (!course) {
+    return EMPTY_COURSE_FORM;
+  }
+
+  let savedFee = '';
+  if (course.fee !== undefined && course.fee !== null) {
+    savedFee = String(course.fee);
+  }
+
+  let savedStatus = 'active';
+  if (course.status === 'Inactive') {
+    savedStatus = 'inactive';
+  }
+
   return {
     courseName: course.name || '',
     courseCode: course.code || '',
     department: course.department || '',
     trainerId: course.trainerId || '',
     duration: course.duration || '',
-    fee: course.fee !== undefined ? String(course.fee) : '',
-    status: course.status === 'Inactive' ? 'inactive' : 'active',
+    fee: savedFee,
+    status: savedStatus,
     description: course.description || '',
   };
 }
 
-function validateForm(values, courses, editingCourseId) {
+// Check all course fields and return an object of error messages
+function validateCourseForm(values, courses, editingCourseId) {
   const errors = {};
 
   const normalizedName = values.courseName.trim().toLowerCase();
   if (!normalizedName) {
     errors.courseName = 'Course name is required.';
   } else {
-    const duplicateName = courses.some(
+    const nameExists = courses.some(
       (course) =>
         course.id !== editingCourseId &&
         course.name.trim().toLowerCase() === normalizedName
     );
-    if (duplicateName) {
+    if (nameExists) {
       errors.courseName = 'Course name must be unique.';
     }
   }
@@ -53,12 +69,12 @@ function validateForm(values, courses, editingCourseId) {
   if (!normalizedCode) {
     errors.courseCode = 'Course code is required.';
   } else {
-    const duplicateCode = courses.some(
+    const codeExists = courses.some(
       (course) =>
         course.id !== editingCourseId &&
         course.code.trim().toUpperCase() === normalizedCode
     );
-    if (duplicateCode) {
+    if (codeExists) {
       errors.courseCode = 'Course code must be unique.';
     }
   }
@@ -71,10 +87,10 @@ function validateForm(values, courses, editingCourseId) {
     errors.duration = 'Course duration is required.';
   }
 
-  const parsedFee = Number(values.fee);
+  const feeNumber = Number(values.fee);
   if (values.fee === '' || values.fee === null) {
     errors.fee = 'Course fee is required.';
-  } else if (Number.isNaN(parsedFee) || parsedFee < 0) {
+  } else if (Number.isNaN(feeNumber) || feeNumber < 0) {
     errors.fee = 'Course fee must be a valid non-negative number.';
   }
 
@@ -90,73 +106,88 @@ function validateForm(values, courses, editingCourseId) {
 }
 
 /**
- * AddCourse Page (Reused for both Add and Edit Course)
- * Filters trainers dynamically by selected department, supports "Not Assigned Yet",
- * enforces unique Course Name and Course Code, and persists via CourseContext.
+ * AddCourse Page
+ * Used for both adding a new course (/courses/add) and editing (/courses/edit/:id).
  */
 function AddCourse() {
+  // Sidebar open/close state for mobile screens
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Read course ID from URL (if present, we are in Edit mode)
   const { id } = useParams();
   const navigate = useNavigate();
+
+  // Read data and functions from React Contexts
   const { courses, departments, nextCourseId, addCourse, updateCourse } = useCourses();
   const { trainers } = useTrainers();
 
   const isEditMode = Boolean(id);
-  const existingCourse = isEditMode ? courses.find((course) => course.id === id) : null;
+  let existingCourse = null;
+  if (isEditMode) {
+    existingCourse = courses.find((course) => course.id === id) || null;
+  }
 
-  const [formData, setFormData] = useState(() =>
-    isEditMode ? mapCourseToForm(existingCourse) : INITIAL_FORM
-  );
+  // Form data and validation error states
+  const initialValues = isEditMode ? createFormValues(existingCourse) : EMPTY_COURSE_FORM;
+  const [formData, setFormData] = useState(initialValues);
   const [errors, setErrors] = useState({});
 
-  const availableTrainers = formData.department
-    ? trainers.filter(
-        (trainer) =>
-          Array.isArray(trainer.departments) &&
-          trainer.departments.includes(formData.department)
-      )
-    : trainers;
+  // Show trainers who teach in the selected department
+  let availableTrainers = trainers;
+  if (formData.department) {
+    availableTrainers = trainers.filter(
+      (trainer) =>
+        Array.isArray(trainer.departments) &&
+        trainer.departments.includes(formData.department)
+    );
+  }
 
-  const handleChange = (event) => {
-    const { name, value } = event.target;
+  // Update form values when the user types or picks an option
+  function handleChange(event) {
+    const fieldName = event.target.name;
+    const fieldValue = event.target.value;
 
-    if (name === 'department') {
-      setFormData((prev) => {
-        const currentTrainerValid =
-          !prev.trainerId ||
-          trainers.some(
-            (t) =>
-              t.id === prev.trainerId &&
-              Array.isArray(t.departments) &&
-              t.departments.includes(value)
-          );
-        return {
-          ...prev,
-          department: value,
-          trainerId: currentTrainerValid ? prev.trainerId : '',
-        };
+    if (fieldName === 'department') {
+      // Reset trainerId if the current trainer does not belong to the new department
+      let nextTrainerId = '';
+      if (formData.trainerId) {
+        const stillValid = trainers.some(
+          (trainer) =>
+            trainer.id === formData.trainerId &&
+            Array.isArray(trainer.departments) &&
+            trainer.departments.includes(fieldValue)
+        );
+        if (stillValid) {
+          nextTrainerId = formData.trainerId;
+        }
+      }
+
+      setFormData({
+        ...formData,
+        department: fieldValue,
+        trainerId: nextTrainerId,
       });
     } else {
-      setFormData((prev) => ({ ...prev, [name]: value }));
-    }
-
-    if (errors[name]) {
-      setErrors((prev) => {
-        const nextErrors = { ...prev };
-        delete nextErrors[name];
-        return nextErrors;
+      setFormData({
+        ...formData,
+        [fieldName]: fieldValue,
       });
     }
-  };
 
-  const handleSubmit = (event) => {
+    // Clear the error message for this field if it had one
+    if (errors[fieldName]) {
+      const updatedErrors = { ...errors };
+      delete updatedErrors[fieldName];
+      setErrors(updatedErrors);
+    }
+  }
+
+  // Validate and save/update the course record
+  function handleSubmit(event) {
     event.preventDefault();
 
-    const validationErrors = validateForm(
-      formData,
-      courses,
-      isEditMode && existingCourse ? existingCourse.id : null
-    );
+    const editingId = isEditMode && existingCourse ? existingCourse.id : null;
+    const validationErrors = validateCourseForm(formData, courses, editingId);
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       return;
@@ -178,14 +209,36 @@ function AddCourse() {
         successMessage: `Course "${createdCourse.name}" (${createdCourse.id}) added successfully.`,
       },
     });
-  };
+  }
 
-  const getFieldClass = (fieldName) =>
-    `w-full h-11 px-3.5 rounded border bg-surface text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:ring-1 ${
-      errors[fieldName]
-        ? 'border-error focus:border-error focus:ring-error'
-        : 'border-border focus:border-focus-ring focus:ring-focus-ring'
-    }`;
+  // Helper to style input fields (red border if there is an error)
+  function getInputStyle(fieldName) {
+    const baseStyle =
+      'w-full h-11 px-3.5 rounded border bg-surface text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:ring-1';
+    if (errors[fieldName]) {
+      return `${baseStyle} border-error focus:border-error focus:ring-error`;
+    }
+    return `${baseStyle} border-border focus:border-focus-ring focus:ring-focus-ring`;
+  }
+
+  const pageSubtitle = isEditMode
+    ? 'Update existing course details.'
+    : 'Add a new training course to Learnova.';
+  const pageTitle = isEditMode ? 'Edit Course' : 'Add New Course';
+  const pageDescription = isEditMode
+    ? 'Update course details and trainer assignment.'
+    : 'Enter course details to create a new training program.';
+  const displayedCourseId =
+    isEditMode && existingCourse ? existingCourse.id : nextCourseId;
+  const submitButtonText = isEditMode ? 'Update Course' : 'Save Course';
+
+  let descriptionStyle =
+    'w-full px-3.5 py-2.5 rounded border bg-surface text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:ring-1 ';
+  if (errors.description) {
+    descriptionStyle += 'border-error focus:border-error focus:ring-error';
+  } else {
+    descriptionStyle += 'border-border focus:border-focus-ring focus:ring-focus-ring';
+  }
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-off-white text-on-off-white">
@@ -194,11 +247,7 @@ function AddCourse() {
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
           title="Courses"
-          subtitle={
-            isEditMode
-              ? 'Update existing course details.'
-              : 'Add a new training course to Learnova.'
-          }
+          subtitle={pageSubtitle}
           onOpenSidebar={() => setSidebarOpen(true)}
         />
 
@@ -208,6 +257,7 @@ function AddCourse() {
           transition={{ duration: 0.25, ease: 'easeOut' }}
           className="flex-1 p-page-margin md:p-gutter-xl flex flex-col gap-gutter-lg max-w-3xl w-full mx-auto"
         >
+          {/* Back Link & Heading */}
           <section className="flex flex-col gap-gutter-sm">
             <div>
               <Link
@@ -221,12 +271,10 @@ function AddCourse() {
 
             <div className="flex flex-col gap-gutter-xs">
               <h1 className="font-headline text-headline-lg text-on-surface">
-                {isEditMode ? 'Edit Course' : 'Add New Course'}
+                {pageTitle}
               </h1>
               <p className="font-body text-body-md text-text-secondary">
-                {isEditMode
-                  ? 'Update course details and trainer assignment.'
-                  : 'Enter course details to create a new training program.'}
+                {pageDescription}
               </p>
             </div>
           </section>
@@ -267,7 +315,7 @@ function AddCourse() {
                       onChange={handleChange}
                       required
                       placeholder="Enter course name"
-                      className={getFieldClass('courseName')}
+                      className={getInputStyle('courseName')}
                     />
                     {errors.courseName && (
                       <span className="font-label text-label-sm text-error">
@@ -283,7 +331,7 @@ function AddCourse() {
                     <input
                       type="text"
                       name="courseId"
-                      value={isEditMode ? existingCourse.id : nextCourseId}
+                      value={displayedCourseId}
                       readOnly
                       className="w-full h-11 px-3.5 rounded border border-border bg-off-white text-text-secondary font-body text-body-sm cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring tabular-nums"
                     />
@@ -300,7 +348,7 @@ function AddCourse() {
                       onChange={handleChange}
                       required
                       placeholder="e.g., WD-112"
-                      className={getFieldClass('courseCode')}
+                      className={getInputStyle('courseCode')}
                     />
                     {errors.courseCode && (
                       <span className="font-label text-label-sm text-error">
@@ -318,7 +366,7 @@ function AddCourse() {
                       value={formData.department}
                       onChange={handleChange}
                       required
-                      className={getFieldClass('department')}
+                      className={getInputStyle('department')}
                     >
                       <option value="">Select department</option>
                       {departments.map((dept) => (
@@ -342,7 +390,7 @@ function AddCourse() {
                       name="trainerId"
                       value={formData.trainerId}
                       onChange={handleChange}
-                      className={getFieldClass('trainerId')}
+                      className={getInputStyle('trainerId')}
                     >
                       <option value="">Not Assigned Yet</option>
                       {availableTrainers.map((trainer) => (
@@ -362,7 +410,7 @@ function AddCourse() {
                       value={formData.duration}
                       onChange={handleChange}
                       required
-                      className={getFieldClass('duration')}
+                      className={getInputStyle('duration')}
                     >
                       <option value="">Select duration</option>
                       <option value="2 Months">2 Months</option>
@@ -392,7 +440,7 @@ function AddCourse() {
                       onChange={handleChange}
                       required
                       placeholder="e.g., 25000"
-                      className={getFieldClass('fee')}
+                      className={getInputStyle('fee')}
                     />
                     {errors.fee && (
                       <span className="font-label text-label-sm text-error">
@@ -410,7 +458,7 @@ function AddCourse() {
                       value={formData.status}
                       onChange={handleChange}
                       required
-                      className={getFieldClass('status')}
+                      className={getInputStyle('status')}
                     >
                       <option value="active">Active</option>
                       <option value="inactive">Inactive</option>
@@ -433,11 +481,7 @@ function AddCourse() {
                       onChange={handleChange}
                       required
                       placeholder="Brief overview of the course curriculum..."
-                      className={`w-full px-3.5 py-2.5 rounded border bg-surface text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:ring-1 ${
-                        errors.description
-                          ? 'border-error focus:border-error focus:ring-error'
-                          : 'border-border focus:border-focus-ring focus:ring-focus-ring'
-                      }`}
+                      className={descriptionStyle}
                     />
                     {errors.description && (
                       <span className="font-label text-label-sm text-error">
@@ -448,6 +492,7 @@ function AddCourse() {
                 </div>
               </fieldset>
 
+              {/* Form Buttons */}
               <div className="pt-gutter-lg border-t border-border flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-gutter-md">
                 <Link
                   to="/courses"
@@ -461,7 +506,7 @@ function AddCourse() {
                   className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
                 >
                   <MdCheck className="text-muted-gold text-[18px]" aria-hidden="true" />
-                  <span>{isEditMode ? 'Update Course' : 'Save Course'}</span>
+                  <span>{submitButtonText}</span>
                 </button>
               </div>
             </form>

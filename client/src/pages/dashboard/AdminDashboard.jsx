@@ -7,14 +7,14 @@ import {
   MdOutlineMenuBook,
   MdOutlineEventAvailable,
 } from 'react-icons/md';
-import Sidebar from '../components/Sidebar';
-import TopBar from '../components/TopBar';
-import { useStudents } from '../context/studentContext';
-import { useTeachers } from '../context/teacherContext';
-import { useCourses } from '../context/courseContext';
-import { useAttendance } from '../context/attendanceContext';
+import Sidebar from '../../components/layout/Sidebar';
+import TopBar from '../../components/layout/TopBar';
+import { useStudents } from '../../context/studentContext';
+import { useTrainers } from '../../context/trainerContext';
+import { useCourses } from '../../context/courseContext';
+import { useAttendance } from '../../context/attendanceContext';
 
-const MONTH_LABELS = [
+const MONTH_NAMES = [
   'Jan',
   'Feb',
   'Mar',
@@ -29,138 +29,165 @@ const MONTH_LABELS = [
   'Dec',
 ];
 
-const DONUT_CIRCUMFERENCE = 2 * Math.PI * 54; // ≈ 339.29
+const DONUT_CIRCUMFERENCE = 2 * Math.PI * 54;
 
-function getLocalTodayISO() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
+// Helper: get today's date in YYYY-MM-DD format
+function getTodayDateString() {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
 
-function getStudentDateMs(student) {
+// Helper: convert student's enrollment date into milliseconds for sorting/grouping
+function getEnrollmentTime(student) {
   if (student.enrollmentDate) {
-    const ms = new Date(`${student.enrollmentDate}T00:00:00`).getTime();
-    if (!Number.isNaN(ms)) return ms;
+    const time = new Date(`${student.enrollmentDate}T00:00:00`).getTime();
+    if (!Number.isNaN(time)) {
+      return time;
+    }
   }
   if (student.date) {
-    const ms = new Date(student.date).getTime();
-    if (!Number.isNaN(ms)) return ms;
+    const time = new Date(student.date).getTime();
+    if (!Number.isNaN(time)) {
+      return time;
+    }
   }
   return 0;
 }
 
 /**
  * AdminDashboard Page
- * Dynamically derives statistics, enrollment trends, attendance breakdown,
- * and recent students from Student, Teacher, Course, and Attendance Contexts.
+ * Beginner-friendly dashboard showing live numbers, charts, and recent students.
  */
 function AdminDashboard() {
+  // State to open or close the sidebar on mobile screens
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  // Read live data from all 4 Contexts
   const { students } = useStudents();
-  const { teachers } = useTeachers();
+  const { trainers } = useTrainers();
   const { courses } = useCourses();
   const { attendanceRecords } = useAttendance();
 
-  // 1. Dynamic Statistics Cards
-  const activeStudentsCount = students.filter((s) => s.status === 'Active').length;
-  const activeTeachersCount = teachers.filter((t) => t.status === 'Active').length;
-  const activeCoursesCount = courses.filter((c) => c.status === 'Active').length;
+  // --- 1. Count Active Students, Trainers, and Courses ---
+  const activeStudentsCount = students.filter((item) => item.status === 'Active').length;
+  const activeTrainersCount = trainers.filter((item) => item.status === 'Active').length;
+  const activeCoursesCount = courses.filter((item) => item.status === 'Active').length;
 
-  const todayISO = getLocalTodayISO();
-  const todayRecords = attendanceRecords.filter((r) => r.date === todayISO);
-  const todayPresentCount = todayRecords.filter((r) => r.status === 'Present').length;
-  const todayAttendancePct =
-    todayRecords.length > 0
-      ? Math.round((todayPresentCount / todayRecords.length) * 100)
-      : 0;
+  // --- 2. Calculate Today's Attendance Percentage ---
+  const todayDate = getTodayDateString();
+  const todayRecords = attendanceRecords.filter((record) => record.date === todayDate);
+  const todayPresentCount = todayRecords.filter((record) => record.status === 'Present').length;
+
+  let todayAttendancePercent = 0;
+  if (todayRecords.length > 0) {
+    todayAttendancePercent = Math.round((todayPresentCount / todayRecords.length) * 100);
+  }
+
+  let todayFooterText = 'No attendance marked today';
+  if (todayRecords.length > 0) {
+    todayFooterText = `${todayPresentCount} of ${todayRecords.length} marked today`;
+  }
 
   const statCards = [
     {
       label: 'Total Students',
-      value: students.length.toLocaleString('en-US'),
+      value: String(students.length),
       icon: MdOutlineSchool,
       footerPrefix: String(activeStudentsCount),
       footerText: 'active students',
     },
     {
-      label: 'Total Teachers',
-      value: teachers.length.toLocaleString('en-US'),
+      label: 'Total Trainers',
+      value: String(trainers.length),
       icon: MdOutlinePerson,
-      footerPrefix: String(activeTeachersCount),
-      footerText: 'active teaching staff',
+      footerPrefix: String(activeTrainersCount),
+      footerText: 'active trainers',
     },
     {
       label: 'Total Courses',
-      value: courses.length.toLocaleString('en-US'),
+      value: String(courses.length),
       icon: MdOutlineMenuBook,
       footerPrefix: String(activeCoursesCount),
-      footerText: 'available active courses',
+      footerText: 'active courses',
     },
     {
       label: "Today's Attendance",
-      value: `${todayAttendancePct}%`,
+      value: `${todayAttendancePercent}%`,
       icon: MdOutlineEventAvailable,
-      footerText:
-        todayRecords.length > 0
-          ? `${todayPresentCount} of ${todayRecords.length} marked today`
-          : 'No attendance marked today',
+      footerText: todayFooterText,
     },
   ];
 
-  // 2. Dynamic Monthly Student Enrollment Chart (Jan–Dec)
-  const monthlyCounts = Array(12).fill(0);
-  for (const student of students) {
-    const ms = getStudentDateMs(student);
-    if (ms > 0) {
-      const monthIndex = new Date(ms).getMonth();
+  // --- 3. Group Student Enrollments by Month (Jan to Dec) ---
+  const monthlyCounts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < students.length; i += 1) {
+    const time = getEnrollmentTime(students[i]);
+    if (time > 0) {
+      const monthIndex = new Date(time).getMonth();
       monthlyCounts[monthIndex] += 1;
     }
   }
 
-  const maxMonthlyCount = Math.max(...monthlyCounts, 0);
-  const yAxisMax = Math.max(4, Math.ceil(maxMonthlyCount / 4) * 4);
+  const highestMonthCount = Math.max(...monthlyCounts, 0);
+  const yAxisMax = Math.max(4, Math.ceil(highestMonthCount / 4) * 4);
   const yStep = yAxisMax / 4;
-  const chartHeight = 150; // y=24 to y=174
+  const chartHeight = 150;
   const baselineY = 174;
 
-  // 3. Dynamic Attendance Overview Donut Chart (across all recorded attendance)
+  // --- 4. Calculate Overall Attendance Donut Chart Counts ---
   const totalAttendance = attendanceRecords.length;
   const presentTotal = attendanceRecords.filter((r) => r.status === 'Present').length;
   const lateTotal = attendanceRecords.filter((r) => r.status === 'Late').length;
   const absentTotal = attendanceRecords.filter((r) => r.status === 'Absent').length;
 
-  const presentPct =
-    totalAttendance > 0 ? Math.round((presentTotal / totalAttendance) * 100) : 0;
-  const latePct =
-    totalAttendance > 0 ? Math.round((lateTotal / totalAttendance) * 100) : 0;
-  const absentPct =
-    totalAttendance > 0 ? Math.max(0, 100 - presentPct - latePct) : 0;
+  let presentPercent = 0;
+  let latePercent = 0;
+  let absentPercent = 0;
+  let presentArc = 0;
+  let lateArc = 0;
+  let absentArc = 0;
 
-  const presentArc =
-    totalAttendance > 0 ? (presentTotal / totalAttendance) * DONUT_CIRCUMFERENCE : 0;
-  const lateArc =
-    totalAttendance > 0 ? (lateTotal / totalAttendance) * DONUT_CIRCUMFERENCE : 0;
-  const absentArc =
-    totalAttendance > 0 ? (absentTotal / totalAttendance) * DONUT_CIRCUMFERENCE : 0;
+  if (totalAttendance > 0) {
+    presentPercent = Math.round((presentTotal / totalAttendance) * 100);
+    latePercent = Math.round((lateTotal / totalAttendance) * 100);
+    absentPercent = Math.max(0, 100 - presentPercent - latePercent);
 
-  // 4. Latest 5 Students sorted by enrollment date (newest first)
-  const recentStudents = [...students]
-    .sort((a, b) => {
-      const diff = getStudentDateMs(b) - getStudentDateMs(a);
-      if (diff !== 0) return diff;
-      return b.id.localeCompare(a.id);
-    })
-    .slice(0, 5);
+    presentArc = (presentTotal / totalAttendance) * DONUT_CIRCUMFERENCE;
+    lateArc = (lateTotal / totalAttendance) * DONUT_CIRCUMFERENCE;
+    absentArc = (absentTotal / totalAttendance) * DONUT_CIRCUMFERENCE;
+  }
+
+  // --- 5. Get Latest 5 Students (Sorted Newest First) ---
+  const sortedStudents = [...students].sort((a, b) => {
+    const timeDifference = getEnrollmentTime(b) - getEnrollmentTime(a);
+    if (timeDifference !== 0) {
+      return timeDifference;
+    }
+    return b.id.localeCompare(a.id);
+  });
+  const recentStudents = sortedStudents.slice(0, 5);
+
+  // Helper to get a student's course name from CourseContext
+  function getStudentCourseName(student) {
+    if (student.courseId) {
+      const foundCourse = courses.find((c) => c.id === student.courseId);
+      if (foundCourse) {
+        return foundCourse.name;
+      }
+    }
+    if (student.legacyCourseName) {
+      return student.legacyCourseName;
+    }
+    return 'Unassigned';
+  }
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-off-white text-on-off-white">
-      {/* Left Navigation Sidebar */}
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
-      {/* Main Content Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
           title="Dashboard"
@@ -168,9 +195,8 @@ function AdminDashboard() {
           onOpenSidebar={() => setSidebarOpen(true)}
         />
 
-        {/* Spacious Main Dashboard Area */}
         <main className="flex-1 p-page-margin md:p-gutter-xl flex flex-col gap-gutter-xl max-w-7xl w-full mx-auto">
-          {/* 4 Statistics Cards in One Row */}
+          {/* 4 Statistics Cards */}
           <motion.section
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -214,12 +240,12 @@ function AdminDashboard() {
             })}
           </motion.section>
 
-          {/* Analytics Section: Student Enrollment & Attendance Overview */}
+          {/* Charts Section */}
           <section
             aria-label="Analytics overview"
             className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg"
           >
-            {/* Left: Student Enrollment Bar Chart */}
+            {/* Left: Monthly Student Enrollment Bar Chart */}
             <article className="lg:col-span-7 bg-surface border border-border rounded-md shadow-sm p-gutter-lg flex flex-col gap-gutter-lg">
               <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
                 <div className="flex flex-col">
@@ -242,20 +268,14 @@ function AdminDashboard() {
                   role="img"
                   aria-label="Monthly student enrollment bar chart from January to December"
                 >
-                  {/* Horizontal Grid Lines & Dynamic Y-Axis Labels */}
                   {[4, 3, 2, 1, 0].map((step) => {
                     const y = baselineY - (step / 4) * chartHeight;
                     const labelValue = Math.round(step * yStep);
+                    const lineColor = step === 0 ? '#C4C7CC' : '#E0E2E8';
+
                     return (
                       <g key={step}>
-                        <line
-                          x1="44"
-                          y1={y}
-                          x2="544"
-                          y2={y}
-                          stroke={step === 0 ? '#C4C7CC' : '#E0E2E8'}
-                          strokeWidth="1"
-                        />
+                        <line x1="44" y1={y} x2="544" y2={y} stroke={lineColor} strokeWidth="1" />
                         <text
                           x="36"
                           y={y + 4}
@@ -270,15 +290,15 @@ function AdminDashboard() {
                     );
                   })}
 
-                  {/* Monthly Bars */}
-                  {MONTH_LABELS.map((month, index) => {
+                  {MONTH_NAMES.map((month, index) => {
                     const count = monthlyCounts[index];
-                    const barHeight =
-                      yAxisMax > 0 ? (count / yAxisMax) * chartHeight : 0;
+                    const barHeight = (count / yAxisMax) * chartHeight;
                     const barY = baselineY - barHeight;
-                    const slotX = 48 + index * 41;
-                    const barX = slotX + 8;
-                    const isPeak = maxMonthlyCount > 0 && count === maxMonthlyCount;
+                    const barX = 48 + index * 41 + 8;
+                    const isPeak = highestMonthCount > 0 && count === highestMonthCount;
+                    const barColor = isPeak ? '#c7a667' : '#10202d';
+                    const textColor = isPeak ? '#10202d' : '#5B5F63';
+                    const textWeight = isPeak ? '600' : '400';
 
                     return (
                       <g key={month}>
@@ -290,9 +310,9 @@ function AdminDashboard() {
                               width="24"
                               height={barHeight}
                               rx="4"
-                              fill={isPeak ? '#c7a667' : '#10202d'}
+                              fill={barColor}
                             >
-                              <title>{`${month}: ${count} student${count === 1 ? '' : 's'}`}</title>
+                              <title>{`${month}: ${count} student(s)`}</title>
                             </rect>
                             <text
                               x={barX + 12}
@@ -311,10 +331,10 @@ function AdminDashboard() {
                           x={barX + 12}
                           y="196"
                           textAnchor="middle"
-                          fill={isPeak ? '#10202d' : '#5B5F63'}
+                          fill={textColor}
                           fontFamily="Poppins, sans-serif"
                           fontSize="10.5"
-                          fontWeight={isPeak ? '600' : '400'}
+                          fontWeight={textWeight}
                         >
                           {month}
                         </text>
@@ -337,13 +357,12 @@ function AdminDashboard() {
               </header>
 
               <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center justify-center gap-gutter-xl my-auto">
-                {/* Simple SVG Donut Chart */}
                 <div className="relative w-40 h-40 flex items-center justify-center shrink-0">
                   <svg
                     viewBox="0 0 140 140"
                     className="w-40 h-40 -rotate-90"
                     role="img"
-                    aria-label={`Attendance donut chart: ${presentPct}% Present, ${latePct}% Late, ${absentPct}% Absent`}
+                    aria-label={`Attendance donut chart: ${presentPercent}% Present, ${latePercent}% Late, ${absentPercent}% Absent`}
                   >
                     <circle cx="70" cy="70" r="54" fill="none" stroke="#EEF1F6" strokeWidth="16" />
                     {totalAttendance > 0 && (
@@ -383,7 +402,7 @@ function AdminDashboard() {
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                     <span className="font-headline text-headline-md text-on-surface tabular-nums">
-                      {presentPct}%
+                      {presentPercent}%
                     </span>
                     <span className="font-label text-label-sm text-text-secondary">
                       Present
@@ -391,7 +410,6 @@ function AdminDashboard() {
                   </div>
                 </div>
 
-                {/* Legend */}
                 <ul className="flex flex-col gap-gutter-md w-full max-w-xs">
                   <li className="flex items-center justify-between gap-gutter-md">
                     <div className="flex items-center gap-gutter-sm">
@@ -401,7 +419,7 @@ function AdminDashboard() {
                       </span>
                     </div>
                     <span className="font-label text-label-md text-on-surface tabular-nums">
-                      {presentPct}%
+                      {presentPercent}%
                     </span>
                   </li>
                   <li className="flex items-center justify-between gap-gutter-md">
@@ -412,7 +430,7 @@ function AdminDashboard() {
                       </span>
                     </div>
                     <span className="font-label text-label-md text-on-surface tabular-nums">
-                      {latePct}%
+                      {latePercent}%
                     </span>
                   </li>
                   <li className="flex items-center justify-between gap-gutter-md">
@@ -423,7 +441,7 @@ function AdminDashboard() {
                       </span>
                     </div>
                     <span className="font-label text-label-md text-on-surface tabular-nums">
-                      {absentPct}%
+                      {absentPercent}%
                     </span>
                   </li>
                 </ul>
@@ -431,7 +449,7 @@ function AdminDashboard() {
             </article>
           </section>
 
-          {/* Recent Students Section */}
+          {/* Recent Students Table */}
           <section
             aria-label="Recent Students"
             className="bg-surface border border-border rounded-md shadow-sm overflow-hidden"
@@ -477,46 +495,49 @@ function AdminDashboard() {
                       </td>
                     </tr>
                   ) : (
-                    recentStudents.map((student) => (
-                      <tr
-                        key={student.id}
-                        className="hover:bg-off-white/60 transition-colors duration-state-change ease-state-change"
-                      >
-                        <td className="px-gutter-lg py-3.5">
-                          <div className="flex items-center gap-gutter-sm">
+                    recentStudents.map((student) => {
+                      let statusBadgeClass = 'bg-surface-muted text-text-secondary';
+                      if (student.status === 'Active') {
+                        statusBadgeClass = 'bg-success-surface text-on-success-surface';
+                      }
+
+                      return (
+                        <tr
+                          key={student.id}
+                          className="hover:bg-off-white/60 transition-colors duration-state-change ease-state-change"
+                        >
+                          <td className="px-gutter-lg py-3.5">
+                            <div className="flex items-center gap-gutter-sm">
+                              <span
+                                className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm shrink-0 ${student.avatarStyle}`}
+                                aria-hidden="true"
+                              >
+                                {student.initials}
+                              </span>
+                              <span className="font-label text-label-md text-on-surface">
+                                {student.name}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-gutter-lg py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
+                            {student.id}
+                          </td>
+                          <td className="px-gutter-lg py-3.5 font-body text-body-sm text-on-surface">
+                            {getStudentCourseName(student)}
+                          </td>
+                          <td className="px-gutter-lg py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
+                            {student.date}
+                          </td>
+                          <td className="px-gutter-lg py-3.5">
                             <span
-                              className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm shrink-0 ${student.avatarStyle}`}
-                              aria-hidden="true"
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${statusBadgeClass}`}
                             >
-                              {student.initials}
+                              {student.status}
                             </span>
-                            <span className="font-label text-label-md text-on-surface">
-                              {student.name}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="px-gutter-lg py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
-                          {student.id}
-                        </td>
-                        <td className="px-gutter-lg py-3.5 font-body text-body-sm text-on-surface">
-                          {student.course}
-                        </td>
-                        <td className="px-gutter-lg py-3.5 font-body text-body-sm text-text-secondary tabular-nums">
-                          {student.date}
-                        </td>
-                        <td className="px-gutter-lg py-3.5">
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${
-                              student.status === 'Active'
-                                ? 'bg-success-surface text-on-success-surface'
-                                : 'bg-surface-muted text-text-secondary'
-                            }`}
-                          >
-                            {student.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

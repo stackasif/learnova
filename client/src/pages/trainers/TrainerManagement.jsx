@@ -12,23 +12,26 @@ import {
   MdClose,
   MdOutlineWarningAmber,
 } from 'react-icons/md';
-import Sidebar from '../components/Sidebar';
-import TopBar from '../components/TopBar';
-import Pagination from '../components/Pagination';
-import { useTrainers } from '../context/trainerContext';
-import { useCourses } from '../context/courseContext';
+import Sidebar from '../../components/layout/Sidebar';
+import TopBar from '../../components/layout/TopBar';
+import Pagination from '../../components/common/Pagination';
+import { useTrainers } from '../../context/trainerContext';
+import { useCourses } from '../../context/courseContext';
 
 const ITEMS_PER_PAGE = 5;
 
 /**
  * TrainerManagement Page
- * Displays institute trainers from TrainerContext with dynamically derived
- * Assigned Courses from CourseContext, multi-department support, search, filters, and CRUD.
+ * Beginner-friendly trainer directory with live Assigned Courses,
+ * multi-department badges, search, filters, pagination, and delete modal.
  */
 function TrainerManagement() {
+  // UI states
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [trainerToDelete, setTrainerToDelete] = useState(null);
   const [localMessage, setLocalMessage] = useState('');
+
+  // Search, filter, and pagination states
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
@@ -36,78 +39,76 @@ function TrainerManagement() {
 
   const location = useLocation();
   const navigate = useNavigate();
+
+  // Read live data from TrainerContext and CourseContext
   const { trainers, deleteTrainer } = useTrainers();
   const { courses, departments } = useCourses();
 
   const successMessage = localMessage || location.state?.successMessage || '';
+
+  // Count Active and Inactive trainers for summary cards
   const activeCount = trainers.filter((trainer) => trainer.status === 'Active').length;
   const inactiveCount = trainers.filter((trainer) => trainer.status === 'Inactive').length;
 
   const summaryCards = [
-    {
-      label: 'Total Trainers',
-      value: String(trainers.length),
-      icon: MdOutlinePerson,
-    },
-    {
-      label: 'Active Trainers',
-      value: String(activeCount),
-      icon: MdOutlineCheckCircle,
-    },
-    {
-      label: 'Inactive Trainers',
-      value: String(inactiveCount),
-      icon: MdOutlinePauseCircle,
-    },
+    { label: 'Total Trainers', value: String(trainers.length), icon: MdOutlinePerson },
+    { label: 'Active Trainers', value: String(activeCount), icon: MdOutlineCheckCircle },
+    { label: 'Inactive Trainers', value: String(inactiveCount), icon: MdOutlinePauseCircle },
   ];
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  // Filter trainers by search text, department, and status
+  const query = searchQuery.trim().toLowerCase();
   const filteredTrainers = trainers.filter((trainer) => {
     const matchesSearch =
-      !normalizedQuery ||
-      trainer.name.toLowerCase().includes(normalizedQuery) ||
-      trainer.id.toLowerCase().includes(normalizedQuery) ||
-      trainer.email.toLowerCase().includes(normalizedQuery);
+      !query ||
+      trainer.name.toLowerCase().includes(query) ||
+      trainer.id.toLowerCase().includes(query) ||
+      trainer.email.toLowerCase().includes(query);
 
-    const trainerDepartments = Array.isArray(trainer.departments) ? trainer.departments : [];
+    let trainerDepts = [];
+    if (Array.isArray(trainer.departments)) {
+      trainerDepts = trainer.departments;
+    }
     const matchesDepartment =
-      !selectedDepartment || trainerDepartments.includes(selectedDepartment);
+      !selectedDepartment || trainerDepts.includes(selectedDepartment);
 
     const matchesStatus = !selectedStatus || trainer.status === selectedStatus;
 
     return matchesSearch && matchesDepartment && matchesStatus;
   });
 
+  // Calculate which trainers to show on the current page
   const hasActiveFilters = Boolean(searchQuery || selectedDepartment || selectedStatus);
   const totalPages = Math.max(1, Math.ceil(filteredTrainers.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
-  const paginatedTrainers = filteredTrainers.slice(
-    (safePage - 1) * ITEMS_PER_PAGE,
-    safePage * ITEMS_PER_PAGE
-  );
+  const startIndex = (safePage - 1) * ITEMS_PER_PAGE;
+  const paginatedTrainers = filteredTrainers.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
-  const handleClearFilters = () => {
+  // Reset all filters and go back to page 1
+  function handleClearFilters() {
     setSearchQuery('');
     setSelectedDepartment('');
     setSelectedStatus('');
     setCurrentPage(1);
-  };
+  }
 
-  const dismissNotification = () => {
+  // Hide the green notification banner
+  function dismissNotification() {
     setLocalMessage('');
     if (location.state?.successMessage) {
       navigate(location.pathname, { replace: true, state: {} });
     }
-  };
+  }
 
-  const handleConfirmDelete = () => {
+  // Delete the selected trainer after confirmation
+  function handleConfirmDelete() {
     if (!trainerToDelete) return;
     deleteTrainer(trainerToDelete.id);
     setLocalMessage(
       `Trainer "${trainerToDelete.name}" (${trainerToDelete.id}) deleted successfully.`
     );
     setTrainerToDelete(null);
-  };
+  }
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-off-white text-on-off-white">
@@ -126,6 +127,7 @@ function TrainerManagement() {
           transition={{ duration: 0.25, ease: 'easeOut' }}
           className="flex-1 p-page-margin md:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto"
         >
+          {/* Success Notification */}
           {successMessage && (
             <div
               role="status"
@@ -166,7 +168,7 @@ function TrainerManagement() {
             </Link>
           </section>
 
-          {/* Three Compact Statistics Cards */}
+          {/* 3 Summary Cards */}
           <section
             aria-label="Trainer summary statistics"
             className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg"
@@ -197,7 +199,7 @@ function TrainerManagement() {
             })}
           </section>
 
-          {/* Search and Filters Toolbar */}
+          {/* Search & Filters */}
           <section
             aria-label="Search and filter trainers"
             className="bg-surface border border-border rounded-md shadow-sm p-gutter-md"
@@ -269,7 +271,7 @@ function TrainerManagement() {
             </div>
           </section>
 
-          {/* Trainers Data Table & Pagination */}
+          {/* Trainers Table & Pagination */}
           <section
             aria-label="Trainers directory"
             className="bg-surface border border-border rounded-md shadow-sm overflow-hidden"
@@ -328,12 +330,20 @@ function TrainerManagement() {
                     </tr>
                   ) : (
                     paginatedTrainers.map((trainer) => {
+                      // Find all courses assigned to this trainer
                       const assignedCourses = courses.filter(
                         (course) => course.trainerId === trainer.id
                       );
-                      const trainerDepts = Array.isArray(trainer.departments)
-                        ? trainer.departments
-                        : [];
+
+                      let trainerDepts = [];
+                      if (Array.isArray(trainer.departments)) {
+                        trainerDepts = trainer.departments;
+                      }
+
+                      let statusBadgeClass = 'bg-surface-muted text-text-secondary';
+                      if (trainer.status === 'Active') {
+                        statusBadgeClass = 'bg-success-surface text-on-success-surface';
+                      }
 
                       return (
                         <tr
@@ -401,11 +411,7 @@ function TrainerManagement() {
                           </td>
                           <td className="px-gutter-md py-3.5">
                             <span
-                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${
-                                trainer.status === 'Active'
-                                  ? 'bg-success-surface text-on-success-surface'
-                                  : 'bg-surface-muted text-text-secondary'
-                              }`}
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${statusBadgeClass}`}
                             >
                               {trainer.status}
                             </span>

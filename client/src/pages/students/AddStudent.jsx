@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { MdArrowBack, MdCheck } from 'react-icons/md';
-import Sidebar from '../components/Sidebar';
-import TopBar from '../components/TopBar';
-import { useStudents } from '../context/studentContext';
-import { useCourses } from '../context/courseContext';
-import { useTrainers } from '../context/trainerContext';
+import Sidebar from '../../components/layout/Sidebar';
+import TopBar from '../../components/layout/TopBar';
+import { useStudents } from '../../context/studentContext';
+import { useCourses } from '../../context/courseContext';
+import { useTrainers } from '../../context/trainerContext';
 
-const INITIAL_FORM = {
+// Default empty values for a new student
+const EMPTY_STUDENT_FORM = {
   fullName: '',
   email: '',
   phone: '',
@@ -20,21 +21,45 @@ const INITIAL_FORM = {
   status: 'active',
 };
 
-function parseDisplayDateToISO(displayDate) {
+// Convert display date like "Jan 15, 2026" to input date format "2026-01-15"
+function convertDateToInputFormat(displayDate) {
   if (!displayDate) return '';
   const parsed = new Date(displayDate);
   if (Number.isNaN(parsed.getTime())) return '';
+
   const year = parsed.getFullYear();
   const month = String(parsed.getMonth() + 1).padStart(2, '0');
   const day = String(parsed.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
 
-function mapStudentToForm(student, courses) {
-  if (!student) return INITIAL_FORM;
-  const linkedCourse = student.courseId
-    ? courses.find((course) => course.id === student.courseId)
-    : null;
+// Fill the form with existing student details when editing
+function createFormValues(student, courses) {
+  if (!student) {
+    return EMPTY_STUDENT_FORM;
+  }
+
+  let matchedCourse = null;
+  if (student.courseId) {
+    matchedCourse = courses.find((course) => course.id === student.courseId);
+  }
+
+  let savedDepartment = '';
+  let savedCourseId = '';
+  if (matchedCourse) {
+    savedDepartment = matchedCourse.department;
+    savedCourseId = matchedCourse.id;
+  }
+
+  let savedDate = student.enrollmentDate;
+  if (!savedDate) {
+    savedDate = convertDateToInputFormat(student.date);
+  }
+
+  let savedStatus = 'active';
+  if (student.status === 'Inactive') {
+    savedStatus = 'inactive';
+  }
 
   return {
     fullName: student.name || '',
@@ -42,14 +67,15 @@ function mapStudentToForm(student, courses) {
     phone: student.phone || '',
     dob: student.dob || '',
     gender: student.gender || '',
-    department: linkedCourse ? linkedCourse.department : '',
-    courseId: linkedCourse ? linkedCourse.id : '',
-    enrollmentDate: student.enrollmentDate || parseDisplayDateToISO(student.date),
-    status: student.status === 'Inactive' ? 'inactive' : 'active',
+    department: savedDepartment,
+    courseId: savedCourseId,
+    enrollmentDate: savedDate,
+    status: savedStatus,
   };
 }
 
-function validateForm(values) {
+// Check all form fields and return an object of error messages
+function validateStudentForm(values) {
   const errors = {};
 
   if (!values.fullName.trim()) {
@@ -62,14 +88,10 @@ function validateForm(values) {
     errors.email = 'Please enter a valid email address.';
   }
 
-  const digitsOnly = values.phone.replace(/\D/g, '');
+  const phoneDigits = values.phone.replace(/\D/g, '');
   if (!values.phone.trim()) {
     errors.phone = 'Phone number is required.';
-  } else if (
-    !/^[\d\s()+-]+$/.test(values.phone.trim()) ||
-    digitsOnly.length < 7 ||
-    digitsOnly.length > 15
-  ) {
+  } else if (phoneDigits.length < 7 || phoneDigits.length > 15) {
     errors.phone = 'Please enter a valid phone number.';
   }
 
@@ -101,72 +123,91 @@ function validateForm(values) {
 }
 
 /**
- * AddStudent Page (Reused for both Add and Edit Student)
- * Uses Department -> Course (courseId) cascading selection and
- * automatically resolves the Assigned Trainer from CourseContext + TrainerContext.
+ * AddStudent Page
+ * Used for both adding a new student (/students/add) and editing (/students/edit/:id).
  */
 function AddStudent() {
+  // Sidebar open/close state for mobile screens
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Read student ID from URL (if present, we are in Edit mode)
   const { id } = useParams();
   const navigate = useNavigate();
+
+  // Read data and functions from React Contexts
   const { students, nextStudentId, addStudent, updateStudent } = useStudents();
   const { courses, departments } = useCourses();
   const { trainers } = useTrainers();
 
   const isEditMode = Boolean(id);
-  const existingStudent = isEditMode ? students.find((student) => student.id === id) : null;
+  let existingStudent = null;
+  if (isEditMode) {
+    existingStudent = students.find((student) => student.id === id) || null;
+  }
 
-  const [formData, setFormData] = useState(() =>
-    isEditMode ? mapStudentToForm(existingStudent, courses) : INITIAL_FORM
-  );
+  // Form data and validation error states
+  const initialValues = isEditMode
+    ? createFormValues(existingStudent, courses)
+    : EMPTY_STUDENT_FORM;
+  const [formData, setFormData] = useState(initialValues);
   const [errors, setErrors] = useState({});
 
-  // Courses filtered by selected department
-  const departmentCourses = formData.department
-    ? courses.filter((course) => course.department === formData.department)
-    : [];
+  // Show only courses that belong to the selected department
+  let departmentCourses = [];
+  if (formData.department) {
+    departmentCourses = courses.filter(
+      (course) => course.department === formData.department
+    );
+  }
 
-  // Auto-resolved trainer from selected courseId
-  const selectedCourse = formData.courseId
-    ? courses.find((course) => course.id === formData.courseId)
-    : null;
-  const assignedTrainer =
-    selectedCourse && selectedCourse.trainerId
-      ? trainers.find((trainer) => trainer.id === selectedCourse.trainerId)
-      : null;
+  // Automatically find the trainer assigned to the selected course
+  let selectedCourse = null;
+  if (formData.courseId) {
+    selectedCourse = courses.find((course) => course.id === formData.courseId) || null;
+  }
 
-  const assignedTrainerDisplay = !selectedCourse
-    ? 'Select a course to view trainer'
-    : assignedTrainer
-      ? assignedTrainer.name
-      : 'Not Assigned Yet';
-
-  const handleChange = (event) => {
-    const { name, value } = event.target;
-
-    if (name === 'department') {
-      setFormData((prev) => ({
-        ...prev,
-        department: value,
-        courseId: '',
-      }));
+  let assignedTrainerText = 'Select a course to view trainer';
+  if (selectedCourse) {
+    if (selectedCourse.trainerId) {
+      const foundTrainer = trainers.find((t) => t.id === selectedCourse.trainerId);
+      assignedTrainerText = foundTrainer ? foundTrainer.name : 'Not Assigned Yet';
     } else {
-      setFormData((prev) => ({ ...prev, [name]: value }));
+      assignedTrainerText = 'Not Assigned Yet';
     }
+  }
 
-    if (errors[name]) {
-      setErrors((prev) => {
-        const nextErrors = { ...prev };
-        delete nextErrors[name];
-        return nextErrors;
+  // Update form values when the user types or picks an option
+  function handleChange(event) {
+    const fieldName = event.target.name;
+    const fieldValue = event.target.value;
+
+    if (fieldName === 'department') {
+      // Reset courseId whenever department changes
+      setFormData({
+        ...formData,
+        department: fieldValue,
+        courseId: '',
+      });
+    } else {
+      setFormData({
+        ...formData,
+        [fieldName]: fieldValue,
       });
     }
-  };
 
-  const handleSubmit = (event) => {
+    // Clear the error message for this field if it had one
+    if (errors[fieldName]) {
+      const updatedErrors = { ...errors };
+      delete updatedErrors[fieldName];
+      setErrors(updatedErrors);
+    }
+  }
+
+  // Validate and save/update the student record
+  function handleSubmit(event) {
     event.preventDefault();
 
-    const validationErrors = validateForm(formData);
+    const validationErrors = validateStudentForm(formData);
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       return;
@@ -188,14 +229,28 @@ function AddStudent() {
         successMessage: `Student "${createdStudent.name}" (${createdStudent.id}) added successfully.`,
       },
     });
-  };
+  }
 
-  const getFieldClass = (fieldName) =>
-    `w-full h-11 px-3.5 rounded border bg-surface text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:ring-1 ${
-      errors[fieldName]
-        ? 'border-error focus:border-error focus:ring-error'
-        : 'border-border focus:border-focus-ring focus:ring-focus-ring'
-    }`;
+  // Helper to style input fields (red border if there is an error)
+  function getInputStyle(fieldName) {
+    const baseStyle =
+      'w-full h-11 px-3.5 rounded border bg-surface text-on-surface font-body text-body-sm placeholder:text-text-muted transition-colors duration-state-change ease-state-change focus:outline-none focus:ring-1';
+    if (errors[fieldName]) {
+      return `${baseStyle} border-error focus:border-error focus:ring-error`;
+    }
+    return `${baseStyle} border-border focus:border-focus-ring focus:ring-focus-ring`;
+  }
+
+  const pageSubtitle = isEditMode
+    ? 'Update existing student record details.'
+    : 'Add a new student enrollment to Learnova.';
+  const pageTitle = isEditMode ? 'Edit Student' : 'Add New Student';
+  const pageDescription = isEditMode
+    ? 'Update student details and course enrollment.'
+    : 'Enter student details and assign an institute course.';
+  const displayedStudentId =
+    isEditMode && existingStudent ? existingStudent.id : nextStudentId;
+  const submitButtonText = isEditMode ? 'Update Student' : 'Save Student';
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-off-white text-on-off-white">
@@ -204,11 +259,7 @@ function AddStudent() {
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar
           title="Students"
-          subtitle={
-            isEditMode
-              ? 'Update existing student record details.'
-              : 'Add a new student enrollment to Learnova.'
-          }
+          subtitle={pageSubtitle}
           onOpenSidebar={() => setSidebarOpen(true)}
         />
 
@@ -218,6 +269,7 @@ function AddStudent() {
           transition={{ duration: 0.25, ease: 'easeOut' }}
           className="flex-1 p-page-margin md:p-gutter-xl flex flex-col gap-gutter-lg max-w-3xl w-full mx-auto"
         >
+          {/* Back Link & Heading */}
           <section className="flex flex-col gap-gutter-sm">
             <div>
               <Link
@@ -231,12 +283,10 @@ function AddStudent() {
 
             <div className="flex flex-col gap-gutter-xs">
               <h1 className="font-headline text-headline-lg text-on-surface">
-                {isEditMode ? 'Edit Student' : 'Add New Student'}
+                {pageTitle}
               </h1>
               <p className="font-body text-body-md text-text-secondary">
-                {isEditMode
-                  ? 'Update student details and course enrollment.'
-                  : 'Enter student details and assign an institute course.'}
+                {pageDescription}
               </p>
             </div>
           </section>
@@ -278,7 +328,7 @@ function AddStudent() {
                       onChange={handleChange}
                       required
                       placeholder="Enter full name"
-                      className={getFieldClass('fullName')}
+                      className={getInputStyle('fullName')}
                     />
                     {errors.fullName && (
                       <span className="font-label text-label-sm text-error">
@@ -299,7 +349,7 @@ function AddStudent() {
                       required
                       placeholder="student@learnova.edu"
                       inputMode="email"
-                      className={getFieldClass('email')}
+                      className={getInputStyle('email')}
                     />
                     {errors.email && (
                       <span className="font-label text-label-sm text-error">
@@ -320,7 +370,7 @@ function AddStudent() {
                       required
                       placeholder="+91 98765 00000"
                       inputMode="tel"
-                      className={getFieldClass('phone')}
+                      className={getInputStyle('phone')}
                     />
                     {errors.phone && (
                       <span className="font-label text-label-sm text-error">
@@ -339,7 +389,7 @@ function AddStudent() {
                       value={formData.dob}
                       onChange={handleChange}
                       required
-                      className={getFieldClass('dob')}
+                      className={getInputStyle('dob')}
                     />
                     {errors.dob && (
                       <span className="font-label text-label-sm text-error">
@@ -357,7 +407,7 @@ function AddStudent() {
                       value={formData.gender}
                       onChange={handleChange}
                       required
-                      className={getFieldClass('gender')}
+                      className={getInputStyle('gender')}
                     >
                       <option value="">Select gender</option>
                       <option value="male">Male</option>
@@ -398,7 +448,7 @@ function AddStudent() {
                     <input
                       type="text"
                       name="studentId"
-                      value={isEditMode ? existingStudent.id : nextStudentId}
+                      value={displayedStudentId}
                       readOnly
                       className="w-full h-11 px-3.5 rounded border border-border bg-off-white text-text-secondary font-body text-body-sm cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring tabular-nums"
                     />
@@ -413,7 +463,7 @@ function AddStudent() {
                       value={formData.department}
                       onChange={handleChange}
                       required
-                      className={getFieldClass('department')}
+                      className={getInputStyle('department')}
                     >
                       <option value="">Select department</option>
                       {departments.map((dept) => (
@@ -439,7 +489,7 @@ function AddStudent() {
                       onChange={handleChange}
                       required
                       disabled={!formData.department}
-                      className={`${getFieldClass('courseId')} disabled:bg-off-white disabled:text-text-secondary disabled:cursor-not-allowed`}
+                      className={`${getInputStyle('courseId')} disabled:bg-off-white disabled:text-text-secondary disabled:cursor-not-allowed`}
                     >
                       <option value="">
                         {formData.department ? 'Select course' : 'Select a department first'}
@@ -464,7 +514,7 @@ function AddStudent() {
                     <input
                       type="text"
                       name="assignedTrainer"
-                      value={assignedTrainerDisplay}
+                      value={assignedTrainerText}
                       readOnly
                       className="w-full h-11 px-3.5 rounded border border-border bg-off-white text-text-secondary font-body text-body-sm cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     />
@@ -480,7 +530,7 @@ function AddStudent() {
                       value={formData.enrollmentDate}
                       onChange={handleChange}
                       required
-                      className={getFieldClass('enrollmentDate')}
+                      className={getInputStyle('enrollmentDate')}
                     />
                     {errors.enrollmentDate && (
                       <span className="font-label text-label-sm text-error">
@@ -498,7 +548,7 @@ function AddStudent() {
                       value={formData.status}
                       onChange={handleChange}
                       required
-                      className={getFieldClass('status')}
+                      className={getInputStyle('status')}
                     >
                       <option value="active">Active</option>
                       <option value="inactive">Inactive</option>
@@ -512,6 +562,7 @@ function AddStudent() {
                 </div>
               </fieldset>
 
+              {/* Form Buttons */}
               <div className="pt-gutter-lg border-t border-border flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-gutter-md">
                 <Link
                   to="/students"
@@ -525,7 +576,7 @@ function AddStudent() {
                   className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
                 >
                   <MdCheck className="text-muted-gold text-[18px]" aria-hidden="true" />
-                  <span>{isEditMode ? 'Update Student' : 'Save Student'}</span>
+                  <span>{submitButtonText}</span>
                 </button>
               </div>
             </form>

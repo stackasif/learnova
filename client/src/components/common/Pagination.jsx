@@ -1,14 +1,16 @@
-/**
- * Pagination Component
- * Reusable client-side pagination footer for Students, Teachers, Courses, and Attendance tables.
- */
+// Reusable pagination footer for Students, Trainers, Courses, and Attendance tables
 function Pagination({ currentPage, totalItems, itemsPerPage, onPageChange, itemLabel }) {
+  // Calculate total pages and visible item range
   const totalPages = Math.max(1, Math.ceil(totalItems / itemsPerPage));
   const safePage = Math.min(currentPage, totalPages);
   const startIndex = totalItems === 0 ? 0 : (safePage - 1) * itemsPerPage + 1;
   const endIndex = Math.min(safePage * itemsPerPage, totalItems);
 
-  const pageNumbers = Array.from({ length: totalPages }, (_, index) => index + 1);
+  // Build page number buttons [1, 2, 3, ...]
+  const pageNumbers = [];
+  for (let i = 1; i <= totalPages; i += 1) {
+    pageNumbers.push(i);
+  }
 
   return (
     <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md px-gutter-lg py-gutter-md border-t border-border bg-surface">

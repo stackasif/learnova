@@ -12,24 +12,26 @@ import {
   MdClose,
   MdOutlineWarningAmber,
 } from 'react-icons/md';
-import Sidebar from '../components/Sidebar';
-import TopBar from '../components/TopBar';
-import Pagination from '../components/Pagination';
-import { useStudents } from '../context/studentContext';
-import { useCourses } from '../context/courseContext';
-import { useTrainers } from '../context/trainerContext';
+import Sidebar from '../../components/layout/Sidebar';
+import TopBar from '../../components/layout/TopBar';
+import Pagination from '../../components/common/Pagination';
+import { useStudents } from '../../context/studentContext';
+import { useCourses } from '../../context/courseContext';
+import { useTrainers } from '../../context/trainerContext';
 
 const ITEMS_PER_PAGE = 5;
 
 /**
  * StudentManagement Page
- * Resolves Course, Department, and Assigned Trainer dynamically from CourseContext + TrainerContext
- * via `courseId`, and clearly flags any migrated/deleted-course records as Needs Review.
+ * Beginner-friendly student directory with search, filters, pagination, and delete modal.
  */
 function StudentManagement() {
+  // UI states
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [studentToDelete, setStudentToDelete] = useState(null);
   const [localMessage, setLocalMessage] = useState('');
+
+  // Search, filter, and pagination states
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDepartment, setSelectedDepartment] = useState('');
   const [selectedCourseId, setSelectedCourseId] = useState('');
@@ -38,68 +40,70 @@ function StudentManagement() {
 
   const location = useLocation();
   const navigate = useNavigate();
+
+  // Read live data from Contexts
   const { students, deleteStudent } = useStudents();
   const { courses, departments } = useCourses();
   const { trainers } = useTrainers();
 
   const successMessage = localMessage || location.state?.successMessage || '';
+
+  // Count Active and Inactive students for summary cards
   const activeCount = students.filter((student) => student.status === 'Active').length;
   const inactiveCount = students.filter((student) => student.status === 'Inactive').length;
 
   const summaryCards = [
-    {
-      label: 'Total Students',
-      value: String(students.length),
-      icon: MdOutlineSchool,
-    },
-    {
-      label: 'Active Students',
-      value: String(activeCount),
-      icon: MdOutlineCheckCircle,
-    },
-    {
-      label: 'Inactive Students',
-      value: String(inactiveCount),
-      icon: MdOutlinePauseCircle,
-    },
+    { label: 'Total Students', value: String(students.length), icon: MdOutlineSchool },
+    { label: 'Active Students', value: String(activeCount), icon: MdOutlineCheckCircle },
+    { label: 'Inactive Students', value: String(inactiveCount), icon: MdOutlinePauseCircle },
   ];
 
-  // Enrich each student dynamically from CourseContext + TrainerContext
-  const resolveStudentDetails = (student) => {
-    const course = student.courseId
-      ? courses.find((c) => c.id === student.courseId) || null
-      : null;
-    const trainer =
-      course && course.trainerId
-        ? trainers.find((t) => t.id === course.trainerId) || null
-        : null;
+  // Helper: find course, department, and trainer names for a student
+  function getStudentDetails(student) {
+    let course = null;
+    if (student.courseId) {
+      course = courses.find((item) => item.id === student.courseId) || null;
+    }
 
-    return {
-      course,
-      courseName: course ? course.name : student.legacyCourseName || 'Unassigned',
-      department: course ? course.department : 'Pending Review',
-      trainerName: !course
-        ? 'Pending Review'
-        : trainer
-          ? trainer.name
-          : 'Not Assigned Yet',
-      needsReview: !course || Boolean(student.migrationStatus),
-      reviewLabel: student.migrationStatus || (!course ? 'Needs Review' : null),
-    };
-  };
+    let trainer = null;
+    if (course && course.trainerId) {
+      trainer = trainers.find((item) => item.id === course.trainerId) || null;
+    }
 
-  const filterCourseOptions = selectedDepartment
-    ? courses.filter((course) => course.department === selectedDepartment)
-    : courses;
+    let courseName = student.legacyCourseName || 'Unassigned';
+    let department = 'Pending Review';
+    let trainerName = 'Pending Review';
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+    if (course) {
+      courseName = course.name;
+      department = course.department;
+      trainerName = trainer ? trainer.name : 'Not Assigned Yet';
+    }
+
+    const needsReview = !course || Boolean(student.migrationStatus);
+    const reviewLabel = student.migrationStatus || (!course ? 'Needs Review' : null);
+
+    return { courseName, department, trainerName, needsReview, reviewLabel };
+  }
+
+  // Filter Course dropdown options by the chosen department
+  let courseDropdownList = courses;
+  if (selectedDepartment) {
+    courseDropdownList = courses.filter(
+      (course) => course.department === selectedDepartment
+    );
+  }
+
+  // Filter students based on search text, department, course, and status
+  const query = searchQuery.trim().toLowerCase();
   const filteredStudents = students.filter((student) => {
-    const details = resolveStudentDetails(student);
+    const details = getStudentDetails(student);
+
     const matchesSearch =
-      !normalizedQuery ||
-      student.name.toLowerCase().includes(normalizedQuery) ||
-      student.id.toLowerCase().includes(normalizedQuery) ||
-      student.email.toLowerCase().includes(normalizedQuery);
+      !query ||
+      student.name.toLowerCase().includes(query) ||
+      student.id.toLowerCase().includes(query) ||
+      student.email.toLowerCase().includes(query);
 
     const matchesDepartment =
       !selectedDepartment || details.department === selectedDepartment;
@@ -109,39 +113,41 @@ function StudentManagement() {
     return matchesSearch && matchesDepartment && matchesCourse && matchesStatus;
   });
 
+  // Calculate which students to show on the current page
   const hasActiveFilters = Boolean(
     searchQuery || selectedDepartment || selectedCourseId || selectedStatus
   );
   const totalPages = Math.max(1, Math.ceil(filteredStudents.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
-  const paginatedStudents = filteredStudents.slice(
-    (safePage - 1) * ITEMS_PER_PAGE,
-    safePage * ITEMS_PER_PAGE
-  );
+  const startIndex = (safePage - 1) * ITEMS_PER_PAGE;
+  const paginatedStudents = filteredStudents.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
-  const handleClearFilters = () => {
+  // Reset all filters and go back to page 1
+  function handleClearFilters() {
     setSearchQuery('');
     setSelectedDepartment('');
     setSelectedCourseId('');
     setSelectedStatus('');
     setCurrentPage(1);
-  };
+  }
 
-  const dismissNotification = () => {
+  // Hide the green notification banner
+  function dismissNotification() {
     setLocalMessage('');
     if (location.state?.successMessage) {
       navigate(location.pathname, { replace: true, state: {} });
     }
-  };
+  }
 
-  const handleConfirmDelete = () => {
+  // Delete the selected student after user confirms in the modal
+  function handleConfirmDelete() {
     if (!studentToDelete) return;
     deleteStudent(studentToDelete.id);
     setLocalMessage(
       `Student "${studentToDelete.name}" (${studentToDelete.id}) deleted successfully.`
     );
     setStudentToDelete(null);
-  };
+  }
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-off-white text-on-off-white">
@@ -160,6 +166,7 @@ function StudentManagement() {
           transition={{ duration: 0.25, ease: 'easeOut' }}
           className="flex-1 p-page-margin md:p-gutter-xl flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto"
         >
+          {/* Success Notification */}
           {successMessage && (
             <div
               role="status"
@@ -200,7 +207,7 @@ function StudentManagement() {
             </Link>
           </section>
 
-          {/* Three Compact Statistics Cards */}
+          {/* 3 Summary Cards */}
           <section
             aria-label="Student summary statistics"
             className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg"
@@ -231,7 +238,7 @@ function StudentManagement() {
             })}
           </section>
 
-          {/* Search and Filters Toolbar */}
+          {/* Search & Filters */}
           <section
             aria-label="Search and filter students"
             className="bg-surface border border-border rounded-md shadow-sm p-gutter-md"
@@ -287,7 +294,7 @@ function StudentManagement() {
                     className="w-full sm:w-48 px-3 py-2 rounded border border-border bg-surface text-on-surface font-body text-body-sm transition-colors duration-state-change ease-state-change focus:outline-none focus:border-focus-ring focus:ring-1 focus:ring-focus-ring"
                   >
                     <option value="">All Courses</option>
-                    {filterCourseOptions.map((course) => (
+                    {courseDropdownList.map((course) => (
                       <option key={course.id} value={course.id}>
                         {course.name}
                       </option>
@@ -323,7 +330,7 @@ function StudentManagement() {
             </div>
           </section>
 
-          {/* Students Data Table & Pagination */}
+          {/* Students Table & Pagination */}
           <section
             aria-label="Students directory"
             className="bg-surface border border-border rounded-md shadow-sm overflow-hidden"
@@ -382,7 +389,12 @@ function StudentManagement() {
                     </tr>
                   ) : (
                     paginatedStudents.map((student) => {
-                      const details = resolveStudentDetails(student);
+                      const details = getStudentDetails(student);
+                      let statusBadgeClass = 'bg-surface-muted text-text-secondary';
+                      if (student.status === 'Active') {
+                        statusBadgeClass = 'bg-success-surface text-on-success-surface';
+                      }
+
                       return (
                         <tr
                           key={student.id}
@@ -436,11 +448,7 @@ function StudentManagement() {
                           </td>
                           <td className="px-gutter-md py-3.5">
                             <span
-                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${
-                                student.status === 'Active'
-                                  ? 'bg-success-surface text-on-success-surface'
-                                  : 'bg-surface-muted text-text-secondary'
-                              }`}
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${statusBadgeClass}`}
                             >
                               {student.status}
                             </span>

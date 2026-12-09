@@ -6,7 +6,7 @@ import {
   MdOutlineVisibility,
   MdOutlineVisibilityOff,
 } from 'react-icons/md';
-import learnovaIcon from '../assets/learnova-icon.png';
+import learnovaIcon from '../../assets/learnova-icon.png';
 
 /**
  * AdminLogin Page
