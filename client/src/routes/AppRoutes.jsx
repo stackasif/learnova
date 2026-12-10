@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from '../context/authContext';
 import HomePage from '../pages/home/HomePage';
 import AdminLogin from '../pages/auth/AdminLogin';
 import AdminDashboard from '../pages/dashboard/AdminDashboard';
@@ -11,12 +12,22 @@ import AddCourse from '../pages/courses/AddCourse';
 import AttendanceManagement from '../pages/attendance/AttendanceManagement';
 import Settings from '../pages/settings/Settings';
 
-// Wrapper to allow admin pages only after logging in via Admin Login
+// Wrapper to allow admin pages only after real JWT authentication
 function ProtectedAdminRoute({ children }) {
-  const isLoggedIn = sessionStorage.getItem('learnova_admin_logged_in') === 'true';
-  if (!isLoggedIn) {
+  const { isAuthenticated, authLoading } = useAuth();
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-off-white text-on-surface font-body text-body-md">
+        Verifying admin session...
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
+
   return children;
 }
 

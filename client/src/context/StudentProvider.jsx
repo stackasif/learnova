@@ -1,32 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StudentContext } from './studentContext';
-import { INITIAL_STUDENTS, STORAGE_KEYS } from '../data/instituteData';
-
-const AVATAR_STYLES = [
-  'bg-dark-navy text-on-dark-navy',
-  'bg-surface-muted text-on-surface border border-border',
-  'bg-muted-gold text-on-muted-gold',
-];
-
-function loadInitialStudents() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEYS.students);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Fall back to default institute student records if localStorage is unavailable or invalid
-  }
-  return INITIAL_STUDENTS;
-}
+import { useAuth } from './authContext';
+import { apiRequest } from '../utils/api';
 
 function generateNextStudentId(studentsList) {
   let maxNumber = 0;
-  for (const student of studentsList) {
-    const match = /^LRN-2026-(\d+)$/.exec(student.id);
+  for (let i = 0; i < studentsList.length; i += 1) {
+    const id = studentsList[i].id || studentsList[i].studentId || '';
+    const match = /^LRN-2026-(\d+)$/.exec(id);
     if (match) {
       const num = Number.parseInt(match[1], 10);
       if (num > maxNumber) {
@@ -37,109 +18,99 @@ function generateNextStudentId(studentsList) {
   return `LRN-2026-${String(maxNumber + 1).padStart(3, '0')}`;
 }
 
-function getInitials(fullName) {
-  const parts = fullName.trim().split(/\s+/);
-  if (parts.length === 1) {
-    return parts[0].slice(0, 2).toUpperCase();
-  }
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function formatEnrollmentDate(isoDate) {
-  const parsed = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) {
-    return isoDate;
-  }
-  return parsed.toLocaleDateString('en-US', {
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-  });
-}
-
 /**
  * StudentProvider Component
- * Manages student records using `courseId` as the primary course relationship,
- * preserving legacy/review statuses and syncing with browser localStorage.
+ * Loads and manages student records from the backend MongoDB API (/api/students).
  */
 export function StudentProvider({ children }) {
-  const [students, setStudents] = useState(loadInitialStudents);
+  const { isAuthenticated } = useAuth();
+  const [students, setStudents] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const refreshStudents = useCallback(async () => {
+    if (!isAuthenticated) {
+      setStudents([]);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError('');
+      const res = await apiRequest('/students');
+      setStudents(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      setError(err.message || 'Failed to load students.');
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.students, JSON.stringify(students));
-    } catch {
-      // Ignore storage quota errors in restricted environments
+    let active = true;
+
+    async function loadStudents() {
+      if (!isAuthenticated) {
+        if (active) setStudents([]);
+        return;
+      }
+
+      try {
+        if (active) {
+          setLoading(true);
+          setError('');
+        }
+        const res = await apiRequest('/students');
+        if (active) {
+          setStudents(Array.isArray(res.data) ? res.data : []);
+        }
+      } catch (err) {
+        if (active) {
+          setError(err.message || 'Failed to load students.');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
     }
-  }, [students]);
+
+    loadStudents();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
 
   const nextStudentId = generateNextStudentId(students);
 
-  const addStudent = (formData) => {
-    const generatedId = generateNextStudentId(students);
-    const newStudent = {
-      id: generatedId,
-      initials: getInitials(formData.fullName),
-      name: formData.fullName.trim(),
-      email: formData.email.trim(),
-      phone: formData.phone.trim(),
-      dob: formData.dob,
-      gender: formData.gender,
-      courseId: formData.courseId || null,
-      legacyCourseName: null,
-      migrationStatus: null,
-      enrollmentDate: formData.enrollmentDate,
-      date: formatEnrollmentDate(formData.enrollmentDate),
-      status: formData.status === 'inactive' ? 'Inactive' : 'Active',
-      avatarStyle: AVATAR_STYLES[students.length % AVATAR_STYLES.length],
-    };
+  async function addStudent(formData) {
+    const res = await apiRequest('/students', {
+      method: 'POST',
+      body: JSON.stringify(formData),
+    });
+    setStudents((prev) => [res.data, ...prev]);
+    return res.data;
+  }
 
-    setStudents((prev) => [newStudent, ...prev]);
-    return newStudent;
-  };
-
-  const updateStudent = (studentId, formData) => {
-    let updatedRecord = null;
-
+  async function updateStudent(studentId, formData) {
+    const res = await apiRequest(`/students/${encodeURIComponent(studentId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(formData),
+    });
     setStudents((prev) =>
-      prev.map((student) => {
-        if (student.id !== studentId) {
-          return student;
-        }
-        const resolvedCourseId =
-          formData.courseId !== undefined ? formData.courseId || null : student.courseId || null;
-
-        updatedRecord = {
-          ...student,
-          initials: getInitials(formData.fullName),
-          name: formData.fullName.trim(),
-          email: formData.email.trim(),
-          phone: formData.phone.trim(),
-          dob: formData.dob,
-          gender: formData.gender,
-          courseId: resolvedCourseId,
-          legacyCourseName: resolvedCourseId ? null : student.legacyCourseName ?? null,
-          migrationStatus: resolvedCourseId ? null : student.migrationStatus ?? null,
-          enrollmentDate: formData.enrollmentDate,
-          date: formatEnrollmentDate(formData.enrollmentDate),
-          status: formData.status === 'inactive' ? 'Inactive' : 'Active',
-        };
-        return updatedRecord;
-      })
+      prev.map((student) => (student.id === studentId ? res.data : student))
     );
+    return res.data;
+  }
 
-    return updatedRecord;
-  };
-
-  const deleteStudent = (studentId) => {
+  async function deleteStudent(studentId) {
+    await apiRequest(`/students/${encodeURIComponent(studentId)}`, {
+      method: 'DELETE',
+    });
     setStudents((prev) => prev.filter((student) => student.id !== studentId));
-  };
+  }
 
-  /**
-   * Preserves enrolled students when a course is deleted by marking them for review
-   * instead of silently deleting their enrollment history.
-   */
-  const markStudentsCourseRemoved = (courseId, deletedCourseName) => {
+  function markStudentsCourseRemoved(courseId, deletedCourseName) {
     setStudents((prev) =>
       prev.map((student) => {
         if (student.courseId !== courseId) {
@@ -153,13 +124,16 @@ export function StudentProvider({ children }) {
         };
       })
     );
-  };
+  }
 
   return (
     <StudentContext.Provider
       value={{
         students,
+        loading,
+        error,
         nextStudentId,
+        refreshStudents,
         addStudent,
         updateStudent,
         deleteStudent,

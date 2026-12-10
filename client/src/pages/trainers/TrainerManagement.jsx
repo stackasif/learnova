@@ -151,15 +151,20 @@ export default function TrainerManagement() {
   }
 
   // Confirm and delete the selected trainer
-  function handleConfirmDelete() {
+  async function handleConfirmDelete() {
     if (!trainerToDelete) {
       return;
     }
-    deleteTrainer(trainerToDelete.id);
-    setLocalMessage(
-      `Trainer "${trainerToDelete.name}" (${trainerToDelete.id}) deleted successfully.`
-    );
-    setTrainerToDelete(null);
+    try {
+      await deleteTrainer(trainerToDelete.id);
+      setLocalMessage(
+        `Trainer "${trainerToDelete.name}" (${trainerToDelete.id}) deleted successfully.`
+      );
+    } catch (error) {
+      setLocalMessage(error.message || 'Failed to delete trainer.');
+    } finally {
+      setTrainerToDelete(null);
+    }
   }
 
   // Helper to render up to 2 course pills + "+N more" button

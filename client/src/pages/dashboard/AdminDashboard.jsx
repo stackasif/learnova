@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -13,6 +13,7 @@ import { useStudents } from '../../context/studentContext';
 import { useTrainers } from '../../context/trainerContext';
 import { useCourses } from '../../context/courseContext';
 import { useAttendance } from '../../context/attendanceContext';
+import { apiRequest } from '../../utils/api';
 
 const MONTH_NAMES = [
   'Jan',
@@ -70,6 +71,26 @@ function AdminDashboard() {
   const { trainers } = useTrainers();
   const { courses } = useCourses();
   const { attendanceRecords } = useAttendance();
+  const [dashboardStats, setDashboardStats] = useState(null);
+
+  // Fetch aggregated dashboard statistics from GET /api/dashboard
+  useEffect(() => {
+    let mounted = true;
+    async function loadDashboard() {
+      try {
+        const res = await apiRequest('/dashboard');
+        if (mounted && res?.data) {
+          setDashboardStats(res.data);
+        }
+      } catch {
+        // Fall back to Context calculations if dashboard endpoint is unavailable
+      }
+    }
+    loadDashboard();
+    return () => {
+      mounted = false;
+    };
+  }, [students.length, trainers.length, courses.length, attendanceRecords.length]);
 
   // --- 1. Count Active Students, Trainers, and Courses ---
   const activeStudentsCount = students.filter((item) => item.status === 'Active').length;
@@ -94,28 +115,28 @@ function AdminDashboard() {
   const statCards = [
     {
       label: 'Total Students',
-      value: String(students.length),
+      value: String(dashboardStats ? dashboardStats.totalStudents : students.length),
       icon: MdOutlineSchool,
-      footerPrefix: String(activeStudentsCount),
+      footerPrefix: String(dashboardStats ? dashboardStats.activeStudents : activeStudentsCount),
       footerText: 'active students',
     },
     {
       label: 'Total Trainers',
-      value: String(trainers.length),
+      value: String(dashboardStats ? dashboardStats.totalTrainers : trainers.length),
       icon: MdOutlinePerson,
-      footerPrefix: String(activeTrainersCount),
+      footerPrefix: String(dashboardStats ? dashboardStats.activeTrainers : activeTrainersCount),
       footerText: 'active trainers',
     },
     {
       label: 'Total Courses',
-      value: String(courses.length),
+      value: String(dashboardStats ? dashboardStats.totalCourses : courses.length),
       icon: MdOutlineMenuBook,
-      footerPrefix: String(activeCoursesCount),
+      footerPrefix: String(dashboardStats ? dashboardStats.activeCourses : activeCoursesCount),
       footerText: 'active courses',
     },
     {
       label: "Today's Attendance",
-      value: `${todayAttendancePercent}%`,
+      value: `${dashboardStats ? dashboardStats.todaysAttendance : todayAttendancePercent}%`,
       icon: MdOutlineEventAvailable,
       footerText: todayFooterText,
     },

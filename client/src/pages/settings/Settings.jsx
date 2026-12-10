@@ -1,50 +1,87 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   MdCheck,
   MdClose,
+  MdOutlineCloudUpload,
   MdOutlineCheckCircle,
+  MdOutlineDownload,
   MdOutlineRestartAlt,
   MdOutlineWarningAmber,
 } from 'react-icons/md';
 import Sidebar from '../../components/layout/Sidebar';
 import TopBar from '../../components/layout/TopBar';
-import { DEFAULT_INSTITUTE_SETTINGS, STORAGE_KEYS } from '../../data/instituteData';
+import {
+  DEFAULT_INSTITUTE_SETTINGS,
+  INITIAL_ATTENDANCE,
+  INITIAL_COURSES,
+  INITIAL_STUDENTS,
+  INITIAL_TRAINERS,
+  STORAGE_KEYS,
+} from '../../data/instituteData';
+import { apiRequest } from '../../utils/api';
+import { useStudents } from '../../context/studentContext';
+import { useTrainers } from '../../context/trainerContext';
+import { useCourses } from '../../context/courseContext';
+import { useAttendance } from '../../context/attendanceContext';
 
-// Read saved institute settings from localStorage when the page loads
-function loadSavedSettings() {
+// Read localStorage array safely for backup/import
+function readLocalArray(key, fallback) {
   try {
-    const savedText = localStorage.getItem(STORAGE_KEYS.settings);
-    if (savedText) {
-      const savedObject = JSON.parse(savedText);
-      return {
-        ...DEFAULT_INSTITUTE_SETTINGS,
-        ...savedObject,
-      };
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
     }
   } catch {
-    // If reading fails, use the default institute settings
+    // Ignore parse error
   }
-
-  return DEFAULT_INSTITUTE_SETTINGS;
+  return fallback;
 }
 
 /**
  * Settings Page
- * Beginner-friendly form to update institute profile and safely reset demo data.
+ * Beginner-friendly form to update institute profile in MongoDB,
+ * import localStorage/demo data safely, and reset demo data.
  */
 function Settings() {
   // State to open or close the sidebar on mobile screens
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // State to store all institute settings fields
-  const [settings, setSettings] = useState(loadSavedSettings());
+  const [settings, setSettings] = useState(DEFAULT_INSTITUTE_SETTINGS);
+  const [busyAction, setBusyAction] = useState(false);
 
-  // State to show a green success message after saving
+  // State to show a notification message after saving/importing
   const [successMessage, setSuccessMessage] = useState('');
 
   // State to show or hide the Reset Demo Data confirmation modal
   const [showResetModal, setShowResetModal] = useState(false);
+
+  const { refreshStudents } = useStudents();
+  const { refreshTrainers } = useTrainers();
+  const { refreshCourses } = useCourses();
+  const { refreshAttendance } = useAttendance();
+
+  // Load institute settings from MongoDB on page load
+  useEffect(() => {
+    async function loadSettings() {
+      try {
+        const res = await apiRequest('/settings');
+        if (res?.data) {
+          setSettings({
+            ...DEFAULT_INSTITUTE_SETTINGS,
+            ...res.data,
+          });
+        }
+      } catch {
+        // Keep default settings if request fails
+      }
+    }
+    loadSettings();
+  }, []);
 
   // Update a single input field inside the settings object
   function handleChange(event) {
@@ -57,33 +94,118 @@ function Settings() {
     });
   }
 
-  // Save the institute settings object into localStorage
-  function handleSave(event) {
+  // Save the institute settings object into MongoDB via PUT /api/settings
+  async function handleSave(event) {
     event.preventDefault();
 
     try {
-      const settingsText = JSON.stringify(settings);
-      localStorage.setItem(STORAGE_KEYS.settings, settingsText);
-      setSuccessMessage('Institute settings saved successfully.');
-    } catch {
-      setSuccessMessage('Could not save settings in browser storage.');
+      setBusyAction(true);
+      const res = await apiRequest('/settings', {
+        method: 'PUT',
+        body: JSON.stringify(settings),
+      });
+      if (res?.data) {
+        setSettings({
+          ...DEFAULT_INSTITUTE_SETTINGS,
+          ...res.data,
+        });
+      }
+      setSuccessMessage('Institute settings saved to MongoDB successfully.');
+    } catch (error) {
+      setSuccessMessage(error.message || 'Could not save settings.');
+    } finally {
+      setBusyAction(false);
     }
   }
 
-  // Reset only demo records (Students, Trainers, Courses, Attendance)
-  // Keep Institute Settings safe
-  function handleConfirmReset() {
+  // Download a JSON backup of current localStorage data before migrating to MongoDB
+  function handleExportLocalBackup() {
+    const backupPayload = {
+      exportedAt: new Date().toISOString(),
+      trainers: readLocalArray(STORAGE_KEYS.trainers, INITIAL_TRAINERS),
+      courses: readLocalArray(STORAGE_KEYS.courses, INITIAL_COURSES),
+      students: readLocalArray(STORAGE_KEYS.students, INITIAL_STUDENTS),
+      attendance: readLocalArray(STORAGE_KEYS.attendance, INITIAL_ATTENDANCE),
+      settings,
+    };
+
+    const blob = new Blob([JSON.stringify(backupPayload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'learnova-local-backup.json';
+    link.click();
+    URL.revokeObjectURL(url);
+    setSuccessMessage('Local backup downloaded as learnova-local-backup.json.');
+  }
+
+  // Safely import localStorage (or default institute data) into MongoDB without overwriting existing records
+  async function handleImportToMongoDB() {
     try {
-      localStorage.removeItem(STORAGE_KEYS.students);
-      localStorage.removeItem(STORAGE_KEYS.trainers);
-      localStorage.removeItem(STORAGE_KEYS.legacyTeachers);
-      localStorage.removeItem(STORAGE_KEYS.courses);
-      localStorage.removeItem(STORAGE_KEYS.attendance);
-      localStorage.removeItem(STORAGE_KEYS.schemaVersion);
-      window.location.reload();
-    } catch {
+      setBusyAction(true);
+      const payload = {
+        trainers: readLocalArray(STORAGE_KEYS.trainers, INITIAL_TRAINERS),
+        courses: readLocalArray(STORAGE_KEYS.courses, INITIAL_COURSES),
+        students: readLocalArray(STORAGE_KEYS.students, INITIAL_STUDENTS),
+        attendance: readLocalArray(STORAGE_KEYS.attendance, INITIAL_ATTENDANCE),
+        settings,
+      };
+
+      const res = await apiRequest('/settings/import', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+
+      await Promise.all([
+        refreshTrainers(),
+        refreshCourses(),
+        refreshStudents(),
+        refreshAttendance(),
+      ]);
+
+      const counts = res.data || {};
+      setSuccessMessage(
+        `Imported to MongoDB: ${counts.trainersInserted || 0} trainers, ${counts.coursesInserted || 0} courses, ${counts.studentsInserted || 0} students, ${counts.attendanceInserted || 0} attendance records.`
+      );
+    } catch (error) {
+      setSuccessMessage(error.message || 'Could not import data to MongoDB.');
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  // Reset only demo collections in MongoDB while preserving Institute Settings
+  async function handleConfirmReset() {
+    try {
+      setBusyAction(true);
+      await apiRequest('/settings/reset-demo', {
+        method: 'POST',
+        body: JSON.stringify({
+          trainers: INITIAL_TRAINERS,
+          courses: INITIAL_COURSES,
+          students: INITIAL_STUDENTS,
+          attendance: INITIAL_ATTENDANCE,
+        }),
+      });
+
+      await Promise.all([
+        refreshTrainers(),
+        refreshCourses(),
+        refreshStudents(),
+        refreshAttendance(),
+      ]);
+
       setShowResetModal(false);
-      setSuccessMessage('Could not reset demo data.');
+      setSuccessMessage(
+        'Demo data reset in MongoDB. Your Institute Settings were preserved.'
+      );
+    } catch (error) {
+      setShowResetModal(false);
+      setSuccessMessage(error.message || 'Could not reset demo data.');
+    } finally {
+      setBusyAction(false);
     }
   }
 
@@ -238,6 +360,41 @@ function Settings() {
               </button>
             </div>
           </form>
+
+          {/* Data Migration & Backup Section */}
+          <section className="bg-surface border border-border rounded-md shadow-sm p-gutter-lg md:p-gutter-xl flex flex-col gap-gutter-md">
+            <div className="flex flex-col gap-gutter-xs">
+              <h2 className="font-title text-title-md text-on-surface">
+                MongoDB Data Migration &amp; Backup
+              </h2>
+              <p className="font-body text-body-sm text-text-secondary">
+                Export a backup of your localStorage data first, then safely import Trainers,
+                Courses, Students, and Attendance into MongoDB without overwriting existing records.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-gutter-sm">
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={handleExportLocalBackup}
+                className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded border border-border bg-surface text-on-surface font-label text-label-md hover:bg-surface-subtle disabled:opacity-50"
+              >
+                <MdOutlineDownload className="text-[18px]" aria-hidden="true" />
+                <span>Export Local Backup</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={handleImportToMongoDB}
+                className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-primary-hover disabled:opacity-50"
+              >
+                <MdOutlineCloudUpload className="text-[18px] text-muted-gold" aria-hidden="true" />
+                <span>{busyAction ? 'Working...' : 'Import Data to MongoDB'}</span>
+              </button>
+            </div>
+          </section>
 
           {/* Reset Demo Data Section */}
           <section className="bg-surface border border-border rounded-md shadow-sm p-gutter-lg md:p-gutter-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">

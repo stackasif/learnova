@@ -137,13 +137,18 @@ function StudentManagement() {
   }
 
   // Delete the selected student after user confirms in the modal
-  function handleConfirmDelete() {
+  async function handleConfirmDelete() {
     if (!studentToDelete) return;
-    deleteStudent(studentToDelete.id);
-    setLocalMessage(
-      `Student "${studentToDelete.name}" (${studentToDelete.id}) deleted successfully.`
-    );
-    setStudentToDelete(null);
+    try {
+      await deleteStudent(studentToDelete.id);
+      setLocalMessage(
+        `Student "${studentToDelete.name}" (${studentToDelete.id}) deleted successfully.`
+      );
+    } catch (error) {
+      setLocalMessage(error.message || 'Failed to delete student.');
+    } finally {
+      setStudentToDelete(null);
+    }
   }
 
   return (

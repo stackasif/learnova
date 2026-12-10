@@ -179,8 +179,8 @@ function AddCourse() {
     }
   }
 
-  // Validate and save/update the course record
-  function handleSubmit(event) {
+  // Validate and save/update the course record via backend API
+  async function handleSubmit(event) {
     event.preventDefault();
 
     const editingId = isEditMode && existingCourse ? existingCourse.id : null;
@@ -190,22 +190,26 @@ function AddCourse() {
       return;
     }
 
-    if (isEditMode && existingCourse) {
-      updateCourse(existingCourse.id, formData);
+    try {
+      if (isEditMode && existingCourse) {
+        await updateCourse(existingCourse.id, formData);
+        navigate('/courses', {
+          state: {
+            successMessage: `Course "${formData.courseName.trim()}" (${existingCourse.id}) updated successfully.`,
+          },
+        });
+        return;
+      }
+
+      const createdCourse = await addCourse(formData);
       navigate('/courses', {
         state: {
-          successMessage: `Course "${formData.courseName.trim()}" (${existingCourse.id}) updated successfully.`,
+          successMessage: `Course "${createdCourse.name}" (${createdCourse.id}) added successfully.`,
         },
       });
-      return;
+    } catch (error) {
+      setErrors({ submit: error.message || 'Failed to save course.' });
     }
-
-    const createdCourse = addCourse(formData);
-    navigate('/courses', {
-      state: {
-        successMessage: `Course "${createdCourse.name}" (${createdCourse.id}) added successfully.`,
-      },
-    });
   }
 
   // Helper to style input fields (red border if there is an error)

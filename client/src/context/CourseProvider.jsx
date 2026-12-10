@@ -1,34 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CourseContext } from './courseContext';
-import { DEPARTMENTS, INITIAL_COURSES, STORAGE_KEYS } from '../data/instituteData';
+import { useAuth } from './authContext';
+import { DEPARTMENTS } from '../data/instituteData';
 import { getCourseTrainerIds } from '../utils/courseHelpers';
-
-const ICON_KEYS_BY_DEPT = {
-  'Web Development': 'computer',
-  'Data & AI': 'analytics',
-  Programming: 'calculate',
-  'Business & Training': 'business',
-};
-
-function loadInitialCourses() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEYS.courses);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Fall back to default 23 institute courses if localStorage is unavailable or invalid
-  }
-  return INITIAL_COURSES;
-}
+import { apiRequest } from '../utils/api';
 
 function generateNextCourseId(coursesList) {
   let maxNumber = 0;
-  for (const course of coursesList) {
-    const match = /^LRN-CRS-(\d+)$/.exec(course.id);
+  for (let i = 0; i < coursesList.length; i += 1) {
+    const id = coursesList[i].id || coursesList[i].courseId || '';
+    const match = /^LRN-CRS-(\d+)$/.exec(id);
     if (match) {
       const num = Number.parseInt(match[1], 10);
       if (num > maxNumber) {
@@ -41,90 +22,104 @@ function generateNextCourseId(coursesList) {
 
 /**
  * CourseProvider Component
- * Manages the 23+ institute courses in React state and syncs with browser localStorage.
- * Supports unassigned trainers (trainerId: null) and exposes central departments.
+ * Loads and manages courses from the backend MongoDB API (/api/courses).
  */
 export function CourseProvider({ children }) {
-  const [courses, setCourses] = useState(loadInitialCourses);
+  const { isAuthenticated } = useAuth();
+  const [courses, setCourses] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const refreshCourses = useCallback(async () => {
+    if (!isAuthenticated) {
+      setCourses([]);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError('');
+      const res = await apiRequest('/courses');
+      setCourses(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      setError(err.message || 'Failed to load courses.');
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.courses, JSON.stringify(courses));
-    } catch {
-      // Ignore storage quota errors in restricted environments
+    let active = true;
+
+    async function loadCourses() {
+      if (!isAuthenticated) {
+        if (active) setCourses([]);
+        return;
+      }
+
+      try {
+        if (active) {
+          setLoading(true);
+          setError('');
+        }
+        const res = await apiRequest('/courses');
+        if (active) {
+          setCourses(Array.isArray(res.data) ? res.data : []);
+        }
+      } catch (err) {
+        if (active) {
+          setError(err.message || 'Failed to load courses.');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
     }
-  }, [courses]);
+
+    loadCourses();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
 
   const nextCourseId = generateNextCourseId(courses);
 
-  const addCourse = (formData) => {
-    const generatedId = generateNextCourseId(courses);
-    const nextTrainerIds = Array.isArray(formData.trainerIds)
-      ? formData.trainerIds.filter(Boolean)
-      : formData.trainerId
-        ? [formData.trainerId]
-        : [];
-    const newCourse = {
-      id: generatedId,
-      code: formData.courseCode.trim().toUpperCase(),
-      name: formData.courseName.trim(),
-      department: formData.department,
-      trainerId: nextTrainerIds[0] || null,
-      trainerIds: nextTrainerIds,
-      duration: formData.duration,
-      fee: Number(formData.fee),
-      description: formData.description.trim(),
-      status: formData.status === 'inactive' ? 'Inactive' : 'Active',
-      iconKey: ICON_KEYS_BY_DEPT[formData.department] || 'book',
-    };
+  async function addCourse(formData) {
+    const res = await apiRequest('/courses', {
+      method: 'POST',
+      body: JSON.stringify(formData),
+    });
+    setCourses((prev) => [res.data, ...prev]);
+    return res.data;
+  }
 
-    setCourses((prev) => [newCourse, ...prev]);
-    return newCourse;
-  };
-
-  const updateCourse = (courseId, formData) => {
-    let updatedRecord = null;
-    const nextTrainerIds = Array.isArray(formData.trainerIds)
-      ? formData.trainerIds.filter(Boolean)
-      : formData.trainerId
-        ? [formData.trainerId]
-        : [];
-
+  async function updateCourse(courseId, formData) {
+    const res = await apiRequest(`/courses/${encodeURIComponent(courseId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(formData),
+    });
     setCourses((prev) =>
-      prev.map((course) => {
-        if (course.id !== courseId) {
-          return course;
-        }
-        updatedRecord = {
-          ...course,
-          code: formData.courseCode.trim().toUpperCase(),
-          name: formData.courseName.trim(),
-          department: formData.department,
-          trainerId: nextTrainerIds[0] || null,
-          trainerIds: nextTrainerIds,
-          duration: formData.duration,
-          fee: Number(formData.fee),
-          description: formData.description.trim(),
-          status: formData.status === 'inactive' ? 'Inactive' : 'Active',
-          iconKey: ICON_KEYS_BY_DEPT[formData.department] || course.iconKey || 'book',
-        };
-        return updatedRecord;
-      })
+      prev.map((course) => (course.id === courseId ? res.data : course))
     );
+    return res.data;
+  }
 
-    return updatedRecord;
-  };
-
-  const deleteCourse = (courseId) => {
-    const target = courses.find((course) => course.id === courseId) || null;
+  async function deleteCourse(courseId) {
+    const res = await apiRequest(`/courses/${encodeURIComponent(courseId)}`, {
+      method: 'DELETE',
+    });
     setCourses((prev) => prev.filter((course) => course.id !== courseId));
-    return target;
-  };
+    return res.data?.deletedCourse || null;
+  }
 
-  /**
-   * Syncs which courses are assigned to a given trainer without removing co-trainers.
-   */
-  const assignTrainerToCourses = (trainerId, selectedCourseIds) => {
+  // Syncs course assignments for a trainer in MongoDB and local state
+  async function assignTrainerToCourses(trainerId, selectedCourseIds) {
+    await apiRequest(`/trainers/${encodeURIComponent(trainerId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ assignedCourseIds: selectedCourseIds }),
+    });
+
     const selectedSet = new Set(selectedCourseIds);
     setCourses((prev) =>
       prev.map((course) => {
@@ -142,14 +137,17 @@ export function CourseProvider({ children }) {
         return course;
       })
     );
-  };
+  }
 
   return (
     <CourseContext.Provider
       value={{
         courses,
         departments: DEPARTMENTS,
+        loading,
+        error,
         nextCourseId,
+        refreshCourses,
         addCourse,
         updateCourse,
         deleteCourse,

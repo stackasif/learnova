@@ -249,8 +249,8 @@ export default function AttendanceManagement() {
     loadDraftForDate(newDate);
   }
 
-  // Save all students' attendance for markDate
-  function handleSaveAttendance(event) {
+  // Save all students' attendance for markDate via backend API
+  async function handleSaveAttendance(event) {
     event.preventDefault();
     if (!markDate) {
       return;
@@ -272,11 +272,15 @@ export default function AttendanceManagement() {
       });
     }
 
-    markAttendanceForDate(markDate, entries);
-    setSelectedDate(markDate);
-    setShowMarkPanel(false);
-    setCurrentPage(1);
-    setSuccessMessage(`Attendance saved for ${formatDisplayDate(markDate)}.`);
+    try {
+      await markAttendanceForDate(markDate, entries);
+      setSelectedDate(markDate);
+      setShowMarkPanel(false);
+      setCurrentPage(1);
+      setSuccessMessage(`Attendance saved for ${formatDisplayDate(markDate)}.`);
+    } catch (error) {
+      setSuccessMessage(error.message || 'Failed to save attendance.');
+    }
   }
 
   // Start editing a single attendance record inline
@@ -285,11 +289,15 @@ export default function AttendanceManagement() {
     setEditingStatus(record.status);
   }
 
-  // Save the edited status for a single attendance record
-  function handleSaveInlineEdit(record) {
-    updateAttendanceStatus(record.studentId, record.date, editingStatus);
-    setEditingKey(null);
-    setSuccessMessage(`Updated attendance for ${record.studentName} (${formatDisplayDate(record.date)}).`);
+  // Save the edited status for a single attendance record via backend API
+  async function handleSaveInlineEdit(record) {
+    try {
+      await updateAttendanceStatus(record.studentId, record.date, editingStatus, record._id);
+      setEditingKey(null);
+      setSuccessMessage(`Updated attendance for ${record.studentName} (${formatDisplayDate(record.date)}).`);
+    } catch (error) {
+      setSuccessMessage(error.message || 'Failed to update attendance.');
+    }
   }
 
   // Reset all search and filter controls

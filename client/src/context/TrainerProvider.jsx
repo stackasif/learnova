@@ -1,32 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { TrainerContext } from './trainerContext';
-import { INITIAL_TRAINERS, STORAGE_KEYS } from '../data/instituteData';
-
-const AVATAR_STYLES = [
-  'bg-dark-navy text-on-dark-navy',
-  'bg-surface-muted text-on-surface border border-border',
-  'bg-muted-gold text-on-muted-gold',
-];
-
-function loadInitialTrainers() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEYS.trainers);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Fall back to default institute trainers if localStorage is unavailable or invalid
-  }
-  return INITIAL_TRAINERS;
-}
+import { useAuth } from './authContext';
+import { apiRequest } from '../utils/api';
 
 function generateNextTrainerId(trainersList) {
   let maxNumber = 0;
-  for (const trainer of trainersList) {
-    const match = /^LRN-TRN-(\d+)$/.exec(trainer.id);
+  for (let i = 0; i < trainersList.length; i += 1) {
+    const id = trainersList[i].id || trainersList[i].trainerId || '';
+    const match = /^LRN-TRN-(\d+)$/.exec(id);
     if (match) {
       const num = Number.parseInt(match[1], 10);
       if (num > maxNumber) {
@@ -37,111 +18,110 @@ function generateNextTrainerId(trainersList) {
   return `LRN-TRN-${String(maxNumber + 1).padStart(3, '0')}`;
 }
 
-function getInitials(fullName) {
-  const parts = fullName.trim().split(/\s+/);
-  if (parts.length === 1) {
-    return parts[0].slice(0, 2).toUpperCase();
-  }
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function formatJoiningDate(isoDate) {
-  const parsed = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) {
-    return isoDate;
-  }
-  return parsed.toLocaleDateString('en-US', {
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-  });
-}
-
-function normalizeDepartments(formData) {
-  if (Array.isArray(formData.departments)) {
-    return formData.departments;
-  }
-  if (formData.department) {
-    return [formData.department];
-  }
-  return [];
-}
-
 /**
  * TrainerProvider Component
- * Manages trainer records in React state and syncs them with browser localStorage.
+ * Loads and manages trainer records from the backend MongoDB API (/api/trainers).
  */
 export function TrainerProvider({ children }) {
-  const [trainers, setTrainers] = useState(loadInitialTrainers);
+  const { isAuthenticated } = useAuth();
+  const [trainers, setTrainers] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const refreshTrainers = useCallback(async () => {
+    if (!isAuthenticated) {
+      setTrainers([]);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError('');
+      const res = await apiRequest('/trainers');
+      setTrainers(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      setError(err.message || 'Failed to load trainers.');
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.trainers, JSON.stringify(trainers));
-    } catch {
-      // Ignore storage quota errors in restricted environments
+    let active = true;
+
+    async function loadTrainers() {
+      if (!isAuthenticated) {
+        if (active) setTrainers([]);
+        return;
+      }
+
+      try {
+        if (active) {
+          setLoading(true);
+          setError('');
+        }
+        const res = await apiRequest('/trainers');
+        if (active) {
+          setTrainers(Array.isArray(res.data) ? res.data : []);
+        }
+      } catch (err) {
+        if (active) {
+          setError(err.message || 'Failed to load trainers.');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
     }
-  }, [trainers]);
+
+    loadTrainers();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
 
   const nextTrainerId = generateNextTrainerId(trainers);
 
-  const addTrainer = (formData) => {
-    const generatedId = generateNextTrainerId(trainers);
-    const newTrainer = {
-      id: generatedId,
-      initials: getInitials(formData.fullName),
-      name: formData.fullName.trim(),
-      email: formData.email.trim(),
-      phone: formData.phone.trim(),
-      dob: formData.dob,
-      gender: formData.gender,
-      departments: normalizeDepartments(formData),
-      specialization: (formData.specialization || formData.subject || '').trim(),
-      joiningDate: formData.joiningDate,
-      date: formatJoiningDate(formData.joiningDate),
-      status: formData.status === 'inactive' ? 'Inactive' : 'Active',
-      avatarStyle: AVATAR_STYLES[trainers.length % AVATAR_STYLES.length],
-    };
+  async function addTrainer(formData) {
+    const res = await apiRequest('/trainers', {
+      method: 'POST',
+      body: JSON.stringify(formData),
+    });
+    setTrainers((prev) => [res.data, ...prev]);
+    return res.data;
+  }
 
-    setTrainers((prev) => [newTrainer, ...prev]);
-    return newTrainer;
-  };
-
-  const updateTrainer = (trainerId, formData) => {
-    let updatedRecord = null;
-
+  async function updateTrainer(trainerId, formData) {
+    const res = await apiRequest(`/trainers/${encodeURIComponent(trainerId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(formData),
+    });
     setTrainers((prev) =>
-      prev.map((trainer) => {
-        if (trainer.id !== trainerId) {
-          return trainer;
-        }
-        updatedRecord = {
-          ...trainer,
-          initials: getInitials(formData.fullName),
-          name: formData.fullName.trim(),
-          email: formData.email.trim(),
-          phone: formData.phone.trim(),
-          dob: formData.dob,
-          gender: formData.gender,
-          departments: normalizeDepartments(formData),
-          specialization: (formData.specialization || formData.subject || '').trim(),
-          joiningDate: formData.joiningDate,
-          date: formatJoiningDate(formData.joiningDate),
-          status: formData.status === 'inactive' ? 'Inactive' : 'Active',
-        };
-        return updatedRecord;
-      })
+      prev.map((trainer) => (trainer.id === trainerId ? res.data : trainer))
     );
+    return res.data;
+  }
 
-    return updatedRecord;
-  };
-
-  const deleteTrainer = (trainerId) => {
+  async function deleteTrainer(trainerId) {
+    await apiRequest(`/trainers/${encodeURIComponent(trainerId)}`, {
+      method: 'DELETE',
+    });
     setTrainers((prev) => prev.filter((trainer) => trainer.id !== trainerId));
-  };
+  }
 
   return (
     <TrainerContext.Provider
-      value={{ trainers, nextTrainerId, addTrainer, updateTrainer, deleteTrainer }}
+      value={{
+        trainers,
+        loading,
+        error,
+        nextTrainerId,
+        refreshTrainers,
+        addTrainer,
+        updateTrainer,
+        deleteTrainer,
+      }}
     >
       {children}
     </TrainerContext.Provider>

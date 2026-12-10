@@ -137,23 +137,27 @@ function CourseManagement() {
   }
 
   // Safely delete the course while preserving enrolled students and attendance history
-  function handleConfirmDelete() {
+  async function handleConfirmDelete() {
     if (!courseToDelete) return;
 
-    if (enrolledInCourseToDelete > 0) {
-      markStudentsCourseRemoved(courseToDelete.id, courseToDelete.name);
-      deleteCourse(courseToDelete.id);
-      setLocalMessage(
-        `Course "${courseToDelete.name}" (${courseToDelete.id}) deleted. ${enrolledInCourseToDelete} enrolled student(s) preserved and marked for review.`
-      );
-    } else {
-      deleteCourse(courseToDelete.id);
-      setLocalMessage(
-        `Course "${courseToDelete.name}" (${courseToDelete.id}) deleted successfully.`
-      );
-    }
+    try {
+      await deleteCourse(courseToDelete.id);
 
-    setCourseToDelete(null);
+      if (enrolledInCourseToDelete > 0) {
+        markStudentsCourseRemoved(courseToDelete.id, courseToDelete.name);
+        setLocalMessage(
+          `Course "${courseToDelete.name}" (${courseToDelete.id}) deleted. ${enrolledInCourseToDelete} enrolled student(s) preserved and marked for review.`
+        );
+      } else {
+        setLocalMessage(
+          `Course "${courseToDelete.name}" (${courseToDelete.id}) deleted successfully.`
+        );
+      }
+    } catch (error) {
+      setLocalMessage(error.message || 'Failed to delete course.');
+    } finally {
+      setCourseToDelete(null);
+    }
   }
 
   return (

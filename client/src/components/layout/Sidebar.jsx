@@ -1,4 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
+import { useAuth } from '../../context/authContext';
 import {
   MdOutlineDashboard,
   MdOutlineSchool,
@@ -25,6 +26,7 @@ const NAV_ITEMS = [
  */
 function Sidebar({ isOpen, onClose }) {
   const location = useLocation();
+  const { logout } = useAuth();
   return (
     <>
       {/* Mobile Sidebar Backdrop */}
@@ -141,9 +143,9 @@ function Sidebar({ isOpen, onClose }) {
           </Link>
 
           <Link
-            to="/"
+            to="/login"
             onClick={() => {
-              sessionStorage.removeItem('learnova_admin_logged_in');
+              logout();
               if (onClose) onClose();
             }}
             className="flex items-center gap-3 px-3 py-2 rounded text-text-on-dark-muted font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-primary-hover hover:text-on-dark-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"

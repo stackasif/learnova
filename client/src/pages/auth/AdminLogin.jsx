@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   MdOutlineMail,
@@ -8,22 +8,45 @@ import {
   MdOutlineVisibilityOff,
 } from 'react-icons/md';
 import learnovaIcon from '../../assets/learnova-icon.png';
+import { useAuth } from '../../context/authContext';
 
 /**
  * AdminLogin Page
- * Converted from the Google Stitch design into React JSX + Tailwind CSS
- * for Learnova – Student Management System.
+ * Authenticates admin against POST /api/auth/login and stores JWT.
  */
 function AdminLogin() {
-  // State to toggle password visibility between hidden (dots) and plain text
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const navigate = useNavigate();
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
 
-  // Dummy login handler: accepts any credentials and navigates to Admin Dashboard
-  const handleSubmit = (event) => {
+  const navigate = useNavigate();
+  const { isAuthenticated, login } = useAuth();
+
+  if (isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  // Real JWT login handler
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    sessionStorage.setItem('learnova_admin_logged_in', 'true');
-    navigate('/dashboard');
+    setErrorMessage('');
+
+    if (!email.trim() || !password) {
+      setErrorMessage('Pahle Email and password daal lodu🤬🤬.');
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      await login(email.trim(), password);
+      navigate('/dashboard');
+    } catch (error) {
+      setErrorMessage(error.message || 'Invalid email or password.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -296,6 +319,15 @@ function AdminLogin() {
 
           {/* Login Form */}
           <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-lg" noValidate>
+            {errorMessage ? (
+              <div
+                role="alert"
+                className="px-3.5 py-2.5 rounded bg-error/10 border border-error/30 text-error font-body text-body-sm"
+              >
+                {errorMessage}
+              </div>
+            ) : null}
+
             {/* Email Address Field */}
             <label className="flex flex-col gap-gutter-xs w-full">
               <span className="font-label text-label-md text-on-surface">
@@ -309,6 +341,8 @@ function AdminLogin() {
                 <input
                   type="email"
                   name="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   autoComplete="email"
                   required
                   placeholder="Enter your email address."
@@ -335,6 +369,8 @@ function AdminLogin() {
                   id="password-input"
                   type={showPassword ? 'text' : 'password'}
                   name="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   autoComplete="current-password"
                   required
                   placeholder="Enter your password."
@@ -381,9 +417,10 @@ function AdminLogin() {
             {/* Full-Width Sign In Button */}
             <button
               type="submit"
+              disabled={submitting}
               className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-focus-ring focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <span>Sign In</span>
+              <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
             </button>
           </form>
 

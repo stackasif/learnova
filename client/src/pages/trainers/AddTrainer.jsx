@@ -232,8 +232,8 @@ function AddTrainer() {
     }
   }
 
-  // Validate and save/update the trainer record + assigned courses
-  function handleSubmit(event) {
+  // Validate and save/update the trainer record + assigned courses via backend API
+  async function handleSubmit(event) {
     event.preventDefault();
 
     const editingId = isEditMode && existingTrainer ? existingTrainer.id : null;
@@ -243,24 +243,34 @@ function AddTrainer() {
       return;
     }
 
-    if (isEditMode && existingTrainer) {
-      updateTrainer(existingTrainer.id, formData);
-      assignTrainerToCourses(existingTrainer.id, selectedCourseIds);
+    try {
+      if (isEditMode && existingTrainer) {
+        await updateTrainer(existingTrainer.id, {
+          ...formData,
+          assignedCourseIds: selectedCourseIds,
+        });
+        await assignTrainerToCourses(existingTrainer.id, selectedCourseIds);
+        navigate('/trainers', {
+          state: {
+            successMessage: `Trainer "${formData.fullName.trim()}" (${existingTrainer.id}) updated successfully.`,
+          },
+        });
+        return;
+      }
+
+      const createdTrainer = await addTrainer({
+        ...formData,
+        assignedCourseIds: selectedCourseIds,
+      });
+      await assignTrainerToCourses(createdTrainer.id, selectedCourseIds);
       navigate('/trainers', {
         state: {
-          successMessage: `Trainer "${formData.fullName.trim()}" (${existingTrainer.id}) updated successfully.`,
+          successMessage: `Trainer "${createdTrainer.name}" (${createdTrainer.id}) added successfully.`,
         },
       });
-      return;
+    } catch (error) {
+      setErrors({ submit: error.message || 'Failed to save trainer.' });
     }
-
-    const createdTrainer = addTrainer(formData);
-    assignTrainerToCourses(createdTrainer.id, selectedCourseIds);
-    navigate('/trainers', {
-      state: {
-        successMessage: `Trainer "${createdTrainer.name}" (${createdTrainer.id}) added successfully.`,
-      },
-    });
   }
 
   // Helper to style input fields (red border if there is an error)

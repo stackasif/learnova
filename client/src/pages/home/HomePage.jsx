@@ -424,28 +424,32 @@ export default function HomePage() {
         </section>
 
         {/* 3. Institute Highlights / Stats Section */}
-        <section aria-label="Institute Highlights" className="bg-surface border-b border-border">
+        <section
+          aria-label="Institute Highlights"
+          data-aos="fade-up"
+          className="bg-surface border-b border-border"
+        >
           <div className="max-w-[1200px] mx-auto px-4 lg:px-6 py-8">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-0 lg:divide-x lg:divide-border">
-              <div data-aos="fade-up" className="flex flex-col items-center text-center px-4 gap-1">
+              <div className="flex flex-col items-center text-center px-4 gap-1">
                 <span className="font-headline text-[20px] lg:text-[26px] font-bold text-primary tabular-nums">
                   23
                 </span>
                 <span className="font-body text-[12px] text-text-muted">Courses</span>
               </div>
-              <div data-aos="fade-up" data-aos-delay="100" className="flex flex-col items-center text-center px-4 gap-1">
+              <div className="flex flex-col items-center text-center px-4 gap-1">
                 <span className="font-headline text-[20px] lg:text-[26px] font-bold text-primary tabular-nums">
                   4
                 </span>
                 <span className="font-body text-[12px] text-text-muted">Learning Tracks</span>
               </div>
-              <div data-aos="fade-up" data-aos-delay="200" className="flex flex-col items-center text-center px-4 gap-1">
+              <div className="flex flex-col items-center text-center px-4 gap-1">
                 <span className="font-headline text-[20px] lg:text-[26px] font-bold text-primary tabular-nums">
                   100%
                 </span>
                 <span className="font-body text-[12px] text-text-muted">Hands-on Practice</span>
               </div>
-              <div data-aos="fade-up" data-aos-delay="300" className="flex flex-col items-center text-center px-4 gap-1">
+              <div className="flex flex-col items-center text-center px-4 gap-1">
                 <span className="inline-flex items-center justify-center h-7 lg:h-9 text-primary">
                   <MdWbSunny className="text-[22px]" aria-hidden="true" />
                 </span>
@@ -458,9 +462,9 @@ export default function HomePage() {
         </section>
 
         {/* 4. Courses We Teach (Interactive Category Tabs) */}
-        <section id="courses" className="py-12 lg:py-20 scroll-mt-20">
+        <section id="courses" data-aos="fade-up" className="py-12 lg:py-20 scroll-mt-20">
           <div className="max-w-[1200px] mx-auto px-4 lg:px-6 flex flex-col gap-8">
-            <div data-aos="fade-up" className="flex flex-col gap-1.5 max-w-2xl">
+            <div className="flex flex-col gap-1.5 max-w-2xl">
               <h2 className="font-headline text-[20px] lg:text-[24px] font-bold text-primary">
                 Courses We Teach
               </h2>
@@ -499,7 +503,7 @@ export default function HomePage() {
               </div>
 
               {/* Active Category Courses Grid */}
-              <div role="tabpanel" data-aos="fade-up" data-aos-delay="100" className="pt-5">
+              <div role="tabpanel" className="pt-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {activeCategory.courses.map((course) => {
                     const CourseIcon = course.icon;
@@ -525,9 +529,13 @@ export default function HomePage() {
         </section>
 
         {/* 5. Why Students Learn Here */}
-        <section id="why-us" className="py-12 lg:py-20 bg-surface border-y border-border scroll-mt-20">
+        <section
+          id="why-us"
+          data-aos="fade-up"
+          className="py-12 lg:py-20 bg-surface border-y border-border scroll-mt-20"
+        >
           <div className="max-w-[1200px] mx-auto px-4 lg:px-6 flex flex-col gap-8">
-            <div data-aos="fade-up" className="flex flex-col gap-1.5 max-w-2xl">
+            <div className="flex flex-col gap-1.5 max-w-2xl">
               <h2 className="font-headline text-[20px] lg:text-[24px] font-bold text-primary">
                 Why Students Learn Here
               </h2>
@@ -537,13 +545,11 @@ export default function HomePage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-              {WHY_US_ITEMS.map((item, index) => {
+              {WHY_US_ITEMS.map((item) => {
                 const ItemIcon = item.icon;
                 return (
                   <article
                     key={item.title}
-                    data-aos="fade-up"
-                    data-aos-delay={index * 100}
                     className="h-full bg-surface border border-border border-t-4 border-t-muted-gold rounded-lg p-5 flex flex-col gap-3"
                   >
                     <div className="w-9 h-9 rounded bg-surface-muted flex items-center justify-center text-primary">
@@ -565,9 +571,9 @@ export default function HomePage() {
         </section>
 
         {/* 6. How Your Learning Works */}
-        <section id="learning-path" className="py-12 lg:py-20 scroll-mt-20">
+        <section id="learning-path" data-aos="fade-up" className="py-12 lg:py-20 scroll-mt-20">
           <div className="max-w-[1200px] mx-auto px-4 lg:px-6 flex flex-col gap-8">
-            <div data-aos="fade-up" className="flex flex-col gap-1.5 max-w-2xl">
+            <div className="flex flex-col gap-1.5 max-w-2xl">
               <h2 className="font-headline text-[20px] lg:text-[24px] font-bold text-primary">
                 How Your Learning Works
               </h2>
@@ -584,11 +590,9 @@ export default function HomePage() {
                 className="hidden lg:block absolute top-10 left-[12%] right-[12%] h-px bg-border-strong z-0"
               />
 
-              {LEARNING_STEPS.map((step, index) => (
+              {LEARNING_STEPS.map((step) => (
                 <article
                   key={step.number}
-                  data-aos="fade-up"
-                  data-aos-delay={index * 100}
                   className="relative z-10 h-full bg-surface border border-border rounded-lg p-5 flex flex-col gap-2.5"
                 >
                   <div className="flex items-center justify-between">
@@ -614,9 +618,10 @@ export default function HomePage() {
         {/* 7. Summer Training CTA Banner */}
         <section
           id="summer-training"
+          data-aos="fade-up"
           className="bg-dark-navy text-on-dark-navy border-t border-[#26394A] scroll-mt-20"
         >
-          <div data-aos="fade-up" className="max-w-[1200px] mx-auto px-4 lg:px-6 py-12 lg:py-16">
+          <div className="max-w-[1200px] mx-auto px-4 lg:px-6 py-12 lg:py-16">
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6 border-l-4 border-l-muted-gold pl-5">
               <div className="flex flex-col gap-1.5 max-w-xl">
                 <span className="font-label text-[11px] font-semibold uppercase text-muted-gold tracking-wider">
@@ -646,7 +651,7 @@ export default function HomePage() {
       </main>
 
       {/* 8. Footer */}
-      <footer className="bg-surface border-t border-border">
+      <footer data-aos="fade-up" className="bg-surface border-t border-border">
         <div className="max-w-[1200px] mx-auto px-4 lg:px-6 py-8">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 pb-6 border-b border-border">
             <div className="flex flex-col gap-1">

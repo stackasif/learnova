@@ -1,93 +1,123 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AttendanceContext } from './attendanceContext';
-import { INITIAL_ATTENDANCE, STORAGE_KEYS } from '../data/instituteData';
-
-function loadInitialAttendance() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEYS.attendance);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Fall back to initial attendance data if localStorage is unavailable or invalid
-  }
-  return INITIAL_ATTENDANCE;
-}
+import { useAuth } from './authContext';
+import { apiRequest } from '../utils/api';
 
 /**
  * AttendanceProvider Component
- * Stores immutable attendance snapshots (student, course, department, trainer)
- * per studentId + date and syncs with browser localStorage.
+ * Loads and saves immutable attendance snapshots via the backend API (/api/attendance).
  */
 export function AttendanceProvider({ children }) {
-  const [attendanceRecords, setAttendanceRecords] = useState(loadInitialAttendance);
+  const { isAuthenticated } = useAuth();
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const refreshAttendance = useCallback(async () => {
+    if (!isAuthenticated) {
+      setAttendanceRecords([]);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError('');
+      const res = await apiRequest('/attendance');
+      setAttendanceRecords(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      setError(err.message || 'Failed to load attendance records.');
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.attendance, JSON.stringify(attendanceRecords));
-    } catch {
-      // Ignore storage quota errors in restricted environments
-    }
-  }, [attendanceRecords]);
+    let active = true;
 
-  /**
-   * Saves or updates attendance snapshots for multiple students on a given date,
-   * preventing duplicate records for the same studentId + date.
-   */
-  const markAttendanceForDate = (date, entries) => {
-    setAttendanceRecords((prev) => {
-      const updated = [...prev];
-
-      for (const entry of entries) {
-        const existingIndex = updated.findIndex(
-          (record) => record.studentId === entry.studentId && record.date === date
-        );
-
-        const nextRecord = {
-          studentId: entry.studentId,
-          studentName: entry.studentName,
-          courseId: entry.courseId ?? null,
-          courseName: entry.courseName || entry.course || 'Not Assigned',
-          department: entry.department || 'Unassigned',
-          trainerId: entry.trainerId ?? null,
-          trainerName: entry.trainerName || 'Not Assigned Yet',
-          date,
-          status: entry.status,
-          initials: entry.initials,
-          avatarStyle: entry.avatarStyle,
-        };
-
-        if (existingIndex >= 0) {
-          updated[existingIndex] = nextRecord;
-        } else {
-          updated.unshift(nextRecord);
-        }
+    async function loadAttendance() {
+      if (!isAuthenticated) {
+        if (active) setAttendanceRecords([]);
+        return;
       }
 
+      try {
+        if (active) {
+          setLoading(true);
+          setError('');
+        }
+        const res = await apiRequest('/attendance');
+        if (active) {
+          setAttendanceRecords(Array.isArray(res.data) ? res.data : []);
+        }
+      } catch (err) {
+        if (active) {
+          setError(err.message || 'Failed to load attendance records.');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadAttendance();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
+
+  async function markAttendanceForDate(date, entries) {
+    const res = await apiRequest('/attendance/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ date, entries }),
+    });
+
+    const savedList = Array.isArray(res.data) ? res.data : [];
+    setAttendanceRecords((prev) => {
+      const updated = [...prev];
+      for (let i = 0; i < savedList.length; i += 1) {
+        const saved = savedList[i];
+        const existingIndex = updated.findIndex(
+          (r) => r.studentId === saved.studentId && r.date === saved.date
+        );
+        if (existingIndex >= 0) {
+          updated[existingIndex] = saved;
+        } else {
+          updated.unshift(saved);
+        }
+      }
       return updated;
     });
-  };
 
-  /**
-   * Updates only the attendance status of a single student for a specific date,
-   * preserving their historical course/department/trainer snapshots.
-   */
-  const updateAttendanceStatus = (studentId, date, newStatus) => {
+    return savedList;
+  }
+
+  async function updateAttendanceStatus(studentId, date, newStatus, recordId = null) {
+    const endpointId = recordId || 'by-key';
+    const res = await apiRequest(`/attendance/${encodeURIComponent(endpointId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ studentId, date, status: newStatus }),
+    });
+
     setAttendanceRecords((prev) =>
       prev.map((record) =>
-        record.studentId === studentId && record.date === date
-          ? { ...record, status: newStatus }
-          : record
+        record.studentId === studentId && record.date === date ? res.data : record
       )
     );
-  };
+
+    return res.data;
+  }
 
   return (
     <AttendanceContext.Provider
-      value={{ attendanceRecords, markAttendanceForDate, updateAttendanceStatus }}
+      value={{
+        attendanceRecords,
+        loading,
+        error,
+        refreshAttendance,
+        markAttendanceForDate,
+        updateAttendanceStatus,
+      }}
     >
       {children}
     </AttendanceContext.Provider>

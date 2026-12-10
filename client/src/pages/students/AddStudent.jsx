@@ -203,8 +203,8 @@ function AddStudent() {
     }
   }
 
-  // Validate and save/update the student record
-  function handleSubmit(event) {
+  // Validate and save/update the student record via backend API
+  async function handleSubmit(event) {
     event.preventDefault();
 
     const validationErrors = validateStudentForm(formData);
@@ -213,22 +213,26 @@ function AddStudent() {
       return;
     }
 
-    if (isEditMode && existingStudent) {
-      updateStudent(existingStudent.id, formData);
+    try {
+      if (isEditMode && existingStudent) {
+        await updateStudent(existingStudent.id, formData);
+        navigate('/students', {
+          state: {
+            successMessage: `Student "${formData.fullName.trim()}" (${existingStudent.id}) updated successfully.`,
+          },
+        });
+        return;
+      }
+
+      const createdStudent = await addStudent(formData);
       navigate('/students', {
         state: {
-          successMessage: `Student "${formData.fullName.trim()}" (${existingStudent.id}) updated successfully.`,
+          successMessage: `Student "${createdStudent.name}" (${createdStudent.id}) added successfully.`,
         },
       });
-      return;
+    } catch (error) {
+      setErrors({ submit: error.message || 'Failed to save student.' });
     }
-
-    const createdStudent = addStudent(formData);
-    navigate('/students', {
-      state: {
-        successMessage: `Student "${createdStudent.name}" (${createdStudent.id}) added successfully.`,
-      },
-    });
   }
 
   // Helper to style input fields (red border if there is an error)
