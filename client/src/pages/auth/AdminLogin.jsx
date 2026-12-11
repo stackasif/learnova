@@ -52,17 +52,17 @@ function AdminLogin() {
   return (
     <main className="min-h-screen grid grid-cols-1 md:grid-cols-2">
       {/* Left Section: Institutional Branding (50% on Tablet & Desktop) */}
-      <section className="bg-dark-navy text-on-dark-navy flex flex-col justify-between p-page-margin md:p-gutter-xl lg:p-section">
-        {/* Top Brand Mark (centered on mobile, left-aligned on tablet/desktop) */}
-        <header className="flex items-center justify-center md:justify-start gap-gutter-sm">
-          <div className="w-10 h-10 rounded-md bg-white border border-muted-gold/80 flex items-center justify-center shrink-0 p-1 shadow-sm">
+      <section className="bg-dark-navy text-on-dark-navy flex flex-col justify-center md:justify-between min-h-[120px] md:min-h-0 p-page-margin md:p-gutter-xl lg:p-section">
+        {/* Top Brand Mark (centered horizontally & vertically on mobile, top-left on tablet/desktop) */}
+        <header className="flex items-center justify-center md:justify-start gap-3 md:gap-gutter-sm">
+          <div className="w-12 h-12 md:w-10 md:h-10 rounded-md bg-white border border-muted-gold/80 flex items-center justify-center shrink-0 p-1 shadow-sm">
             <img
               src={learnovaIcon}
               alt="Learnova emblem"
               className="w-full h-full object-contain"
             />
           </div>
-          <span className="font-title text-title-md text-on-dark-navy tracking-tight">
+          <span className="font-title text-[22px] md:text-title-md font-semibold text-on-dark-navy tracking-tight">
             Learnova
           </span>
         </header>
