@@ -53,8 +53,8 @@ function AdminLogin() {
     <main className="min-h-screen grid grid-cols-1 md:grid-cols-2">
       {/* Left Section: Institutional Branding (50% on Tablet & Desktop) */}
       <section className="bg-dark-navy text-on-dark-navy flex flex-col justify-between p-page-margin md:p-gutter-xl lg:p-section">
-        {/* Top Brand Mark */}
-        <header className="flex items-center gap-gutter-sm">
+        {/* Top Brand Mark (centered on mobile, left-aligned on tablet/desktop) */}
+        <header className="flex items-center justify-center md:justify-start gap-gutter-sm">
           <div className="w-10 h-10 rounded-md bg-white border border-muted-gold/80 flex items-center justify-center shrink-0 p-1 shadow-sm">
             <img
               src={learnovaIcon}
@@ -282,13 +282,6 @@ function AdminLogin() {
             </p>
           </div>
         </motion.div>
-
-        {/* Mobile Compact Tagline (Visible only on mobile < 768px) */}
-        <div className="md:hidden pt-gutter-lg pb-gutter-xs">
-          <h1 className="font-display text-display-lg-mobile text-on-dark-navy text-balance">
-            Manage Your Campus Smarter
-          </h1>
-        </div>
 
         {/* Subtle Institutional Accent Line (Desktop/Tablet) */}
         <div className="hidden md:flex items-center justify-between pt-gutter-md border-t border-primary-hover">
