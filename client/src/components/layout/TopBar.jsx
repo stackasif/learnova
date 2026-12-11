@@ -7,7 +7,7 @@ import { MdMenu, MdOutlineNotifications } from 'react-icons/md';
  */
 function TopBar({ title, subtitle, onOpenSidebar }) {
   return (
-    <header className="bg-surface border-b border-border px-4 md:px-gutter-xl py-2.5 md:py-gutter-md sticky top-0 z-20">
+    <header className="bg-surface border-b border-border px-4 md:px-gutter-xl py-3.5 md:py-gutter-md sticky top-0 z-20">
       <div className="flex items-center justify-between gap-3">
         {/* Page Title & Subtitle */}
         <div className="flex items-center gap-3 min-w-0">
